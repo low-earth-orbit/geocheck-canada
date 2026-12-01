@@ -1,0 +1,24 @@
+node_modules
+.next
+out
+next-env.d.ts
+*.tsbuildinfo
+public/data
+test-results
+playwright-report
+public/vendor
+
+# OS and editor junk
+.DS_Store
+.vscode/
+.idea/
+
+# Environment and logs
+.env
+.env.*
+!.env.example
+*.log
+
+# Coverage and deploy tooling
+coverage/
+.vercel/

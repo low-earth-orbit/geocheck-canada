@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// MapLibre needs WebGL, which jsdom lacks. The map is tested through its data builders.
+vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="map" /> }));
+
+import { Checker } from "./Checker";
+
+afterEach(cleanup);
+
+/** Load a sample by its title from the sample picker. */
+function pick(title: string) {
+  const sel = screen.getByLabelText(/^(Or try a sample|Sample)$/) as HTMLSelectElement;
+  const opt = [...sel.options].find((o) => o.text === title)!;
+  fireEvent.change(sel, { target: { value: opt.value } });
+}
+
+const labelBox = () => screen.getByRole("region", { name: "Label" });
+/** The label's row for one part, e.g. "Projection UTM zone 19N File name: …". */
+const labelRow = (name: string) => within(labelBox()).getByRole("row", { name: new RegExp(`^${name}\\b`) });
+/** Change one part of the label through its Change button, select and Done. */
+function changeLabel(name: string, value: string) {
+  fireEvent.click(within(labelBox()).getByRole("button", { name: new RegExp(`^(Change|Add) ${name.toLowerCase()}$`) }));
+  fireEvent.change(within(labelBox()).getByLabelText(name), { target: { value } });
+  fireEvent.click(within(labelBox()).getByRole("button", { name: "Done" }));
+}
+const openTab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
+
+describe("Checker", () => {
+  it("starts empty with a sample picker and a privacy note", () => {
+    render(<Checker />);
+    expect(screen.getByText(/Your file stays in this browser tab/)).toBeTruthy();
+    expect(screen.getByText("Drop a coordinate file here")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open a file" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    expect(screen.getByLabelText("File contents")).toBeTruthy();
+    expect(screen.queryByTestId("map")).toBeNull();
+  });
+
+  it("flags swapped northing and easting from the sample", () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    const report = screen.getByRole("region", { name: "Report" });
+    expect(within(report).getByText("R02")).toBeTruthy();
+    expect(within(report).getByText(/E, N order \(PENZD\)/)).toBeTruthy();
+    expect(screen.getByTestId("map")).toBeTruthy();
+  });
+
+  it("pre-fills the label from the file name and clears findings once completed", () => {
+    render(<Checker />);
+    pick("Survey export, label in the file name");
+    expect(labelRow("Projection").textContent).toContain("UTM zone 19N");
+    expect(labelRow("Projection").textContent).toContain('File name: "UTM19N"');
+    const report = screen.getByRole("region", { name: "Report" });
+    expect(within(report).getByText("R07")).toBeTruthy();
+    expect(within(report).getByText("R09")).toBeTruthy();
+    // Both gaps are asked as questions with plain choices.
+    expect(within(labelBox()).getByText("2 questions need your answer.")).toBeTruthy();
+    fireEvent.click(within(labelBox()).getByLabelText(/CGVD2013/));
+    fireEvent.click(within(labelBox()).getByLabelText("NAD83 (original, 1986)"));
+    expect(within(labelBox()).queryByText(/questions? needs? your answer/)).toBeNull();
+    expect(within(report).queryByText("R09")).toBeNull();
+    expect(within(report).queryByText("R07")).toBeNull();
+    expect(within(report).getByText(/No problems found/)).toBeTruthy();
+  });
+
+  it("lets the user fix swapped columns by relabelling them", () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    const cols = screen.getByRole("region", { name: "Columns" });
+    const selects = within(cols).getAllByRole("combobox") as HTMLSelectElement[];
+    fireEvent.change(selects[1], { target: { value: "easting" } });
+    fireEvent.change(selects[2], { target: { value: "northing" } });
+    const report = screen.getByRole("region", { name: "Report" });
+    expect(within(report).queryByText("R02")).toBeNull();
+  });
+
+  it("swaps northing and easting with one button", () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    fireEvent.click(within(screen.getByRole("region", { name: "Columns" })).getByRole("button", { name: "Swap northing and easting" }));
+    const report = screen.getByRole("region", { name: "Report" });
+    expect(within(report).queryByText("R02")).toBeNull();
+  });
+
+  it("groups projections by kind", () => {
+    render(<Checker />);
+    pick("Survey export, label in the file name");
+    fireEvent.click(within(labelBox()).getByRole("button", { name: "Change projection" }));
+    const groups = [...within(labelBox()).getByLabelText("Projection").querySelectorAll("optgroup")].map((g) => g.label);
+    expect(groups).toEqual(["Geographic", "UTM", "MTM", "Provincial"]);
+  });
+
+  it("applies a finding's fix with one click", () => {
+    render(<Checker />);
+    pick("Label says MTM, values are UTM");
+    const report = screen.getByRole("region", { name: "Report" });
+    fireEvent.click(within(report).getByRole("button", { name: "Use UTM zone 19N" }));
+    expect(labelRow("Projection").textContent).toContain("UTM zone 19N");
+    expect(within(report).getByText(/No problems found/)).toBeTruthy();
+  });
+
+  it("groups findings by severity", () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    const report = screen.getByRole("region", { name: "Report" });
+    const severities = within(report).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+    expect(severities[0]).toBe("Error");
+    expect(severities).toEqual([...severities].sort((a, b) => ["Error", "Warning", "Note"].indexOf(a!) - ["Error", "Warning", "Note"].indexOf(b!)));
+    expect(severities).toContain("Warning");
+  });
+
+  it("asks which NAD83 and reveals version and epoch for NAD83(CSRS)", () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    expect(within(labelBox()).queryByLabelText("Version")).toBeNull();
+    fireEvent.click(within(labelBox()).getByLabelText(/^NAD83\(CSRS\)/));
+    fireEvent.change(within(labelBox()).getByLabelText("Version"), { target: { value: "v8" } });
+    fireEvent.change(within(labelBox()).getByLabelText("Epoch"), { target: { value: "2010.0" } });
+    expect(labelRow("Frame").textContent).toContain("NAD83(CSRS)");
+    // The question stays, answered, so the fields don't jump away.
+    expect((within(labelBox()).getByLabelText("Version") as HTMLInputElement).value).toBe("v8");
+  });
+
+  it("names the file in place and keeps the text out of the way", () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    expect(screen.getByText("job-2041_NAD83_UTM19N_v2.csv")).toBeTruthy();
+    expect(screen.queryByLabelText("File contents")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Rename the file" }));
+    fireEvent.change(screen.getByLabelText("File name"), { target: { value: "job-2041.csv" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByText("job-2041.csv")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit the text" }));
+    expect((screen.getByLabelText("File contents") as HTMLTextAreaElement).value).toMatch(/^101,/m);
+  });
+
+  it("draws an assumed local grid on its own grid instead of the map", () => {
+    render(<Checker />);
+    pick("Assumed local grid");
+    expect(screen.queryByTestId("map")).toBeNull();
+    expect(screen.getByRole("img", { name: /12 points drawn on the file's own grid/ })).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Report" })).queryByRole("button", { name: "Show on map" })).toBeNull();
+  });
+
+  it("previews another projection and accepts it", () => {
+    render(<Checker />);
+    pick("Survey export, label in the file name");
+    openTab(/^What if/);
+    const wi = screen.getByRole("region", { name: "What if" });
+    expect(within(wi).getByText(/Scale factor, k/)).toBeTruthy();
+    expect(within(wi).getByText(/100 m measured on the ground is (99\.9|100\.0)\d{3} m on the grid/)).toBeTruthy();
+    fireEvent.change(within(wi).getByLabelText(/another projection/), { target: { value: "utm20n" } });
+    fireEvent.click(within(wi).getByRole("button", { name: "Use UTM zone 20N" }));
+    expect(labelRow("Projection").textContent).toContain("UTM zone 20N");
+  });
+
+  it("lists flagged rows and zooms the map to one", () => {
+    render(<Checker />);
+    pick("Some points rounded");
+    openTab(/^Rows \(12\)/);
+    const rows = screen.getByRole("region", { name: "Rows" });
+    expect(within(rows).getByText(/2 of 12 rows have findings/)).toBeTruthy();
+    expect(within(rows).getAllByRole("row")).toHaveLength(3);
+    fireEvent.click(within(rows).getByRole("button", { name: /Show line 7 on the map/ }));
+    expect(within(rows).getAllByRole("row")[1].className).toContain("row-focus");
+    fireEvent.click(within(rows).getByLabelText(/Only rows with findings/));
+    expect(within(rows).getAllByRole("row")).toHaveLength(13);
+  });
+
+  it("blocks conversion until misplaced points are fixed, then downloads the converted file", async () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    openTab(/^Download/);
+    const ex = screen.getByRole("region", { name: "Export" });
+    const target = within(ex).getByLabelText("Convert coordinates to") as HTMLSelectElement;
+    expect(target.disabled).toBe(true);
+    expect(within(ex).getByText(/R02 says the points may be misplaced/)).toBeTruthy();
+    openTab(/^Findings/);
+    fireEvent.click(within(screen.getByRole("region", { name: "Report" })).getByRole("button", { name: "Swap northing and easting" }));
+    openTab(/^Download/);
+    expect(target.disabled).toBe(false);
+    fireEvent.change(target, { target: { value: "geographic" } });
+    expect(within(ex).getByLabelText("Export preview").textContent).toContain("Point,Latitude,Longitude,Height,Code");
+
+    const blobs: Blob[] = [];
+    const create = vi.fn((b: Blob) => { blobs.push(b); return "blob:x"; });
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fireEvent.click(within(ex).getByRole("button", { name: /Download job-2041_NAD83_UTM19N_v2-checked\.csv/ }));
+    expect(click).toHaveBeenCalled();
+    const text = await blobs[0].text();
+    expect(text).toMatch(/^# Coordinate file checked with geo\.leohong\.dev on \d{4}-\d\d-\d\d\n/);
+    expect(text).toContain("# Projection: geographic (latitude and longitude, degrees)");
+    expect(text).toMatch(/\n101,45\.95810\d{4},-66\.65\d{7},/);
+    click.mockRestore();
+  });
+
+  it("drops a chosen conversion once it becomes blocked again", () => {
+    render(<Checker />);
+    pick("Northing and easting swapped");
+    openTab(/^Download/);
+    const ex = screen.getByRole("region", { name: "Export" });
+    const swap = () => fireEvent.click(within(screen.getByRole("region", { name: "Columns" })).getByRole("button", { name: "Swap northing and easting" }));
+    swap();
+    fireEvent.change(within(ex).getByLabelText("Convert coordinates to"), { target: { value: "geographic" } });
+    // Converting to latitude and longitude already gives them, so the extra column isn't offered.
+    expect(within(ex).queryByLabelText("Add decimal latitude and longitude")).toBeNull();
+    swap(); // swapped back: R02 blocks conversion, so the file keeps its own grid values
+    expect((within(ex).getByLabelText("Convert coordinates to") as HTMLSelectElement).value).toBe("");
+    expect(within(ex).getByLabelText("Add decimal latitude and longitude")).toBeTruthy();
+    expect(within(ex).getByLabelText("Export preview").textContent).not.toContain("Latitude");
+  });
+});

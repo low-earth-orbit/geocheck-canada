@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { epoch, frame, height, shape } from "./figures";
+import { examples, parts } from "./labels";
+
+describe("shape", () => {
+  it("reports a sphere at zero flattening", () => {
+    expect(shape(0).shown).toBe("a sphere");
+  });
+  it("scales the exaggeration against real flattening", () => {
+    expect(shape(60).shown).toBe("63× real flattening");
+  });
+});
+
+describe("frame", () => {
+  it("shows no change at the centre of mass", () => {
+    const f = frame("com", 70);
+    expect(f.change).toBe("none");
+    expect(f.showOrigin).toBe(false);
+  });
+  it("labels the NAD83 origin when offset", () => {
+    const f = frame("nad", 70);
+    expect(f.showOrigin).toBe(true);
+    expect(f.change).toContain("exaggerated");
+  });
+});
+
+describe("epoch", () => {
+  it("has zero ITRF2020 − NATRF2022 difference at epoch 2020", () => {
+    expect(epoch(2020).itrfMinusNatrf).toBe("0 cm");
+  });
+  it("matches the velocity (about 2 cm/yr) away from 2020", () => {
+    expect(epoch(2030).itrfMinusNatrf).toBe("20 cm");
+    expect(epoch(2026).epoch).toBe("2026.0");
+  });
+});
+
+describe("height", () => {
+  it("satisfies H = h − N", () => {
+    for (const p of [10, 35, 62, 96]) {
+      const r = height(p);
+      expect(r.HValue).toBeCloseTo(r.hValue - r.NValue, 10);
+    }
+  });
+  it("has a negative geoid height, so H exceeds h", () => {
+    const r = height(62);
+    expect(r.NValue).toBeLessThan(0);
+    expect(r.HValue).toBeGreaterThan(r.hValue);
+  });
+});
+
+describe("label examples", () => {
+  it("gives every example one row per label part", () => {
+    for (const e of examples) expect(e.r).toHaveLength(parts.length);
+  });
+});
