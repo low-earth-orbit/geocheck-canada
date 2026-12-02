@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ShortcutsButton } from "./Shortcuts";
+import { ThemeButton } from "./ThemeButton";
+import { LogoMark } from "./Logo";
 
 const LINKS = [
-  { href: "/", text: "Refresher" },
   { href: "/check/", text: "Checker" },
   { href: "/map/", text: "Map" },
   { href: "/cogo/", text: "COGO" },
+  { href: "/", text: "Learn" },
 ];
 
 export function SiteNav() {
@@ -16,13 +19,10 @@ export function SiteNav() {
   return (
     <header className="sitebar">
       <div className="sitebar-in">
-        <span className="home">
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="10" cy="10" r="6" />
-            <path d="M10 1v5M10 14v5M1 10h5M14 10h5" />
-          </svg>
-          geo.leohong.dev
-        </span>
+        <Link className="home" href="/check/">
+          <LogoMark size={28} />
+          <span>GeoCheck Canada</span>
+        </Link>
         <nav className="sitenav" aria-label="Site">
           {LINKS.map((l) => (
             <Link key={l.href} href={l.href} aria-current={norm(path ?? "/") === norm(l.href) ? "page" : undefined}>
@@ -30,6 +30,8 @@ export function SiteNav() {
             </Link>
           ))}
         </nav>
+        <ThemeButton />
+        <ShortcutsButton />
       </div>
     </header>
   );

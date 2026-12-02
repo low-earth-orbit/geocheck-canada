@@ -135,7 +135,7 @@ describe("MapMode", () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([{ id: "x", kind: "pin", name: "P1", code: "IP", coords: [FREDERICTON] }]));
     sessionStorage.setItem(IMPORT_KEY, JSON.stringify({ name: "job.csv", points: [{ id: "101", code: "BM", lonLat: [-66.64, 45.96] }] }));
     render(<MapMode />);
-    const list = await screen.findByRole("region", { name: "Pins, lines and shapes" });
+    const list = await screen.findByRole("region", { name: "Pins, lines and areas" });
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
     expect(within(list).getAllByRole("listitem").map((li) => li.querySelector(".mm-item-name")?.textContent)).toEqual(["P1", "101"]);
     expect(sessionStorage.getItem(IMPORT_KEY)).toBeNull(); // read once

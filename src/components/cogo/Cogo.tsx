@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { LocalPlot, type PlotLine, type PlotPoint } from "@/components/checker/LocalPlot";
 import { downloadText } from "@/lib/download";
+import { useShortcuts } from "@/components/Shortcuts";
 import { loadGeoid, type GeoidGrid } from "@/lib/geo/geoid";
 import { IMPORT_KEY, MAX_IMPORT } from "@/lib/mapmode/features";
 import { crsOf, emptyJob, groundBlocked, JOB_KEY, newId, newPointHeight, parseJob, resolvePoints, type CogoLabel, type Job } from "@/lib/cogo/job";
@@ -140,6 +141,12 @@ export function Cogo() {
     setTab(t.id);
     document.getElementById(`tab-${t.id}`)?.focus();
   };
+
+  useShortcuts([
+    { keys: "mod+s", label: "Download the CSV", group: "COGO", when: out.length > 0, run: download },
+    { keys: "mod+p", label: "Print the report", group: "COGO" },
+    { keys: "Enter", label: "Add a row, from the last cell of a table", group: "COGO" },
+  ]);
 
   const warnings = [footMismatch(job.label.coordUnits, job.label.distUnits), ...pts.warnings].filter(Boolean) as string[];
   const k = TO_M[job.label.coordUnits];

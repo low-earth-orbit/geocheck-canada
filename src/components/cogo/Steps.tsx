@@ -43,10 +43,21 @@ export function ReductionSteps({ red, crs, unit, ends, noGround }: Props) {
         {g ? (
           <>
             <p className="calc">ground × elevation factor = ellipsoidal: {g.distance.toFixed(4)} × {g.ef.toFixed(9)} = {red.ellipsoidal.toFixed(4)} m</p>
-            <p className="calc">elevation factor = R<sub>α</sub> / (R<sub>α</sub> + h<sub>mean</sub>) = {g.Ralpha.toFixed(1)} / ({g.Ralpha.toFixed(1)} + {g.hMean.toFixed(3)})</p>
+            <p className="calc">
+              elevation factor ={" "}
+              <math><mfrac><msub><mi>R</mi><mi>α</mi></msub><mrow><msub><mi>R</mi><mi>α</mi></msub><mo>+</mo><msub><mi>h</mi><mtext>mean</mtext></msub></mrow></mfrac></math>
+              {" "}= {g.Ralpha.toFixed(1)} / ({g.Ralpha.toFixed(1)} + {g.hMean.toFixed(3)})
+            </p>
             <p className="note">
-              R<sub>α</sub> = MN / (M sin²α + N cos²α) is the ellipsoid&apos;s radius in the line&apos;s direction; h<sub>mean</sub> is the mean ellipsoidal
-              height of {ends[0].name} and {ends[1].name}. Point factors elsewhere use the Gaussian mean radius √(MN). <Link href="/#height">Refresher: heights</Link>
+              <math>
+                <msub><mi>R</mi><mi>α</mi></msub><mo>=</mo>
+                <mfrac>
+                  <mrow><mi>M</mi><mi>N</mi></mrow>
+                  <mrow><mi>M</mi><msup><mi>sin</mi><mn>2</mn></msup><mi>α</mi><mo>+</mo><mi>N</mi><msup><mi>cos</mi><mn>2</mn></msup><mi>α</mi></mrow>
+                </mfrac>
+              </math>
+              {" "}is the ellipsoid&apos;s radius in the line&apos;s direction; <math><msub><mi>h</mi><mtext>mean</mtext></msub></math> is the mean ellipsoidal
+              height of {ends[0].name} and {ends[1].name}. Point factors elsewhere use the Gaussian mean radius <math><msqrt><mrow><mi>M</mi><mi>N</mi></mrow></msqrt></math>. <Link href="/#height">Refresher: heights</Link>
             </p>
           </>
         ) : (
@@ -57,7 +68,7 @@ export function ReductionSteps({ red, crs, unit, ends, noGround }: Props) {
         <h4>Ellipsoid to grid</h4>
         <p className="calc">ellipsoidal × line scale factor = grid: {red.ellipsoidal.toFixed(4)} × {sc.k.toFixed(9)} = {(red.ellipsoidal * sc.k).toFixed(4)} m</p>
         {sc.rule === "simpson" ? (
-          <p className="calc">line scale factor = (k₁ + 4kₘ + k₂) / 6 = ({sc.k1.toFixed(9)} + 4 × {sc.km.toFixed(9)} + {sc.k2.toFixed(9)}) / 6</p>
+          <p className="calc">line scale factor ={" "}<math><mfrac><mrow><msub><mi>k</mi><mn>1</mn></msub><mo>+</mo><mn>4</mn><msub><mi>k</mi><mi>m</mi></msub><mo>+</mo><msub><mi>k</mi><mn>2</mn></msub></mrow><mn>6</mn></mfrac></math>{" "}= ({sc.k1.toFixed(9)} + 4 × {sc.km.toFixed(9)} + {sc.k2.toFixed(9)}) / 6</p>
         ) : (
           <p className="calc">line scale factor = k at the midpoint = {sc.km.toFixed(9)} (lines under 1 km)</p>
         )}

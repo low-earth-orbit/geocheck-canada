@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // MapLibre needs WebGL, which jsdom lacks. The map is tested through its data builders.
@@ -16,7 +16,13 @@ function pick(title: string) {
   fireEvent.change(sel, { target: { value: opt.value } });
 }
 
-const labelBox = () => screen.getByRole("region", { name: "Label" });
+const openTab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
+/** The label form, after switching the panel to its Label view. */
+const labelBox = () => {
+  openTab(/^Label$/);
+  return screen.getByRole("region", { name: "Label" });
+};
+const points = () => screen.getByRole("region", { name: "Points" });
 /** The label's row for one part, e.g. "Projection UTM zone 19N File name: …". */
 const labelRow = (name: string) => within(labelBox()).getByRole("row", { name: new RegExp(`^${name}\\b`) });
 /** Change one part of the label through its Change button, select and Done. */
@@ -25,17 +31,17 @@ function changeLabel(name: string, value: string) {
   fireEvent.change(within(labelBox()).getByLabelText(name), { target: { value } });
   fireEvent.click(within(labelBox()).getByRole("button", { name: "Done" }));
 }
-const openTab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
-
 describe("Checker", () => {
   it("starts empty with a sample picker and a privacy note", () => {
     render(<Checker />);
     expect(screen.getByText(/Your file stays in this browser tab/)).toBeTruthy();
-    expect(screen.getByText("Drop a coordinate file here")).toBeTruthy();
+    expect(screen.getByText("Drop a coordinate file here or on the map")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open a file" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
     expect(screen.getByLabelText("File contents")).toBeTruthy();
-    expect(screen.queryByTestId("map")).toBeNull();
+    // The map shows Canada from the start, ready for a dropped file; the points table waits for one.
+    expect(screen.getByTestId("map")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Points" })).toBeNull();
   });
 
   it("flags swapped northing and easting from the sample", () => {
@@ -45,14 +51,32 @@ describe("Checker", () => {
     expect(within(report).getByText("R02")).toBeTruthy();
     expect(within(report).getByText(/E, N order \(PENZD\)/)).toBeTruthy();
     expect(screen.getByTestId("map")).toBeTruthy();
+    // The panel sums the file up in two lines above the findings.
+    expect(screen.getByText("12 points")).toBeTruthy();
+    expect(screen.getByText("NAD83 (unspecified) · UTM zone 19N · heights not stated")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "To check (3)" })).toBeTruthy();
+    // The label and the download options sit in their own panel, with the label showing first.
+    expect(screen.getByRole("tab", { name: "Label" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("answers the label questions from the findings list with one tap", () => {
+    render(<Checker />);
+    pick("Survey export, label in the file name");
+    const report = screen.getByRole("region", { name: "Report" });
+    fireEvent.click(within(report).getByRole("button", { name: "H, CGVD2013" }));
+    fireEvent.click(within(report).getByRole("button", { name: "NAD83 (original, 1986)" }));
+    expect(within(report).queryByText("R09")).toBeNull();
+    expect(within(report).queryByText("R07")).toBeNull();
+    expect(labelRow("Frame").textContent).toContain("NAD83 (original)");
+    expect(labelRow("Heights").textContent).toContain("CGVD2013");
   });
 
   it("pre-fills the label from the file name and clears findings once completed", () => {
     render(<Checker />);
     pick("Survey export, label in the file name");
+    const report = screen.getByRole("region", { name: "Report" });
     expect(labelRow("Projection").textContent).toContain("UTM zone 19N");
     expect(labelRow("Projection").textContent).toContain('File name: "UTM19N"');
-    const report = screen.getByRole("region", { name: "Report" });
     expect(within(report).getByText("R07")).toBeTruthy();
     expect(within(report).getByText("R09")).toBeTruthy();
     // Both gaps are asked as questions with plain choices.
@@ -68,8 +92,7 @@ describe("Checker", () => {
   it("lets the user fix swapped columns by relabelling them", () => {
     render(<Checker />);
     pick("Northing and easting swapped");
-    const cols = screen.getByRole("region", { name: "Columns" });
-    const selects = within(cols).getAllByRole("combobox") as HTMLSelectElement[];
+    const selects = within(points()).getAllByRole("combobox") as HTMLSelectElement[];
     fireEvent.change(selects[1], { target: { value: "easting" } });
     fireEvent.change(selects[2], { target: { value: "northing" } });
     const report = screen.getByRole("region", { name: "Report" });
@@ -79,7 +102,7 @@ describe("Checker", () => {
   it("swaps northing and easting with one button", () => {
     render(<Checker />);
     pick("Northing and easting swapped");
-    fireEvent.click(within(screen.getByRole("region", { name: "Columns" })).getByRole("button", { name: "Swap northing and easting" }));
+    fireEvent.click(within(points()).getByRole("button", { name: "Swap northing and easting" }));
     const report = screen.getByRole("region", { name: "Report" });
     expect(within(report).queryByText("R02")).toBeNull();
   });
@@ -105,7 +128,7 @@ describe("Checker", () => {
     render(<Checker />);
     pick("Northing and easting swapped");
     const report = screen.getByRole("region", { name: "Report" });
-    const severities = within(report).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+    const severities = [...report.querySelectorAll(".fl-row:not(.fl-ok) .fl-title .sr-only")].map((s) => s.textContent!.replace(": ", ""));
     expect(severities[0]).toBe("Error");
     expect(severities).toEqual([...severities].sort((a, b) => ["Error", "Warning", "Note"].indexOf(a!) - ["Error", "Warning", "Note"].indexOf(b!)));
     expect(severities).toContain("Warning");
@@ -147,7 +170,7 @@ describe("Checker", () => {
   it("previews another projection and accepts it", () => {
     render(<Checker />);
     pick("Survey export, label in the file name");
-    openTab(/^What if/);
+    openTab(/^Label$/);
     const wi = screen.getByRole("region", { name: "What if" });
     expect(within(wi).getByText(/Scale factor, k/)).toBeTruthy();
     expect(within(wi).getByText(/100 m measured on the ground is (99\.9|100\.0)\d{3} m on the grid/)).toBeTruthy();
@@ -159,14 +182,64 @@ describe("Checker", () => {
   it("lists flagged rows and zooms the map to one", () => {
     render(<Checker />);
     pick("Some points rounded");
-    openTab(/^Rows \(12\)/);
-    const rows = screen.getByRole("region", { name: "Rows" });
-    expect(within(rows).getByText(/2 of 12 rows have findings/)).toBeTruthy();
+    const rows = points();
+    // Every row is listed; the filter narrows it to the two with findings.
+    expect(within(rows).getAllByRole("row")).toHaveLength(13);
+    fireEvent.click(within(rows).getByLabelText(/Only rows with findings \(2 of 12\)/));
     expect(within(rows).getAllByRole("row")).toHaveLength(3);
     fireEvent.click(within(rows).getByRole("button", { name: /Show line 7 on the map/ }));
-    expect(within(rows).getAllByRole("row")[1].className).toContain("row-focus");
-    fireEvent.click(within(rows).getByLabelText(/Only rows with findings/));
-    expect(within(rows).getAllByRole("row")).toHaveLength(13);
+    expect(within(rows).getAllByRole("row")[1].className).toContain("sel");
+  });
+
+  it("checks text pasted anywhere on the page, but leaves pasting into a field alone", () => {
+    render(<Checker />);
+    const paste = (target: Element, text: string) => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.assign(e, { clipboardData: { files: [], getData: () => text } });
+      act(() => { target.dispatchEvent(e); });
+      return e;
+    };
+    expect(paste(document.body, "  ").defaultPrevented).toBe(false);
+    paste(document.body, "1,5091234.123,681234.567,12.300,IP\n2,5091240.001,681250.112,12.950,CP");
+    expect(screen.getByText("Pasted text")).toBeTruthy();
+    expect(within(points()).getAllByRole("row")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Edit the text" }));
+    expect(paste(screen.getByLabelText("File contents"), "9,1,2").defaultPrevented).toBe(false);
+    expect(within(points()).getAllByRole("row")).toHaveLength(3);
+  });
+
+  it("steps through the points with the arrow keys and offers a right-click menu on a row", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<Checker />);
+    pick("Some points rounded");
+    const table = within(points()).getByRole("group", { name: "Rows of the file" });
+    const row = (i: number) => within(points()).getAllByRole("row")[i];
+    fireEvent.keyDown(table, { key: "ArrowDown" });
+    expect(row(1).className).toContain("sel");
+    fireEvent.keyDown(table, { key: "ArrowDown" });
+    expect(row(1).className).not.toContain("sel");
+    expect(row(2).className).toContain("sel");
+    fireEvent.keyDown(table, { key: "ArrowUp" });
+    expect(row(1).className).toContain("sel");
+
+    fireEvent.contextMenu(row(3), { clientX: 120, clientY: 300 });
+    const menu = screen.getByRole("menu", { name: /^Line \d+$/ });
+    // The first item has the focus, and the arrow keys move through the rest.
+    expect(document.activeElement?.textContent).toBe("Find on the map");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement?.textContent).toBe("Copy the row as in the file");
+    fireEvent.click(document.activeElement!);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^\S+,[\d.]+,[\d.]+/));
+    expect(await screen.findByText(/^Copied the row: /)).toBeTruthy();
+
+    fireEvent.contextMenu(row(3), { clientX: 120, clientY: 300 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Find on the map" }));
+    expect(row(3).className).toContain("sel");
+    fireEvent.contextMenu(row(2), { clientX: 120, clientY: 300 });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("blocks conversion until misplaced points are fixed, then downloads the converted file", async () => {
@@ -177,7 +250,6 @@ describe("Checker", () => {
     const target = within(ex).getByLabelText("Convert coordinates to") as HTMLSelectElement;
     expect(target.disabled).toBe(true);
     expect(within(ex).getByText(/R02 says the points may be misplaced/)).toBeTruthy();
-    openTab(/^Findings/);
     fireEvent.click(within(screen.getByRole("region", { name: "Report" })).getByRole("button", { name: "Swap northing and easting" }));
     openTab(/^Download/);
     expect(target.disabled).toBe(false);
@@ -188,7 +260,7 @@ describe("Checker", () => {
     const create = vi.fn((b: Blob) => { blobs.push(b); return "blob:x"; });
     Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    fireEvent.click(within(ex).getByRole("button", { name: /Download job-2041_NAD83_UTM19N_v2-checked\.csv/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Download checked CSV" }));
     expect(click).toHaveBeenCalled();
     const text = await blobs[0].text();
     expect(text).toMatch(/^# Coordinate file checked with geo\.leohong\.dev on \d{4}-\d\d-\d\d\n/);
@@ -202,7 +274,7 @@ describe("Checker", () => {
     pick("Northing and easting swapped");
     openTab(/^Download/);
     const ex = screen.getByRole("region", { name: "Export" });
-    const swap = () => fireEvent.click(within(screen.getByRole("region", { name: "Columns" })).getByRole("button", { name: "Swap northing and easting" }));
+    const swap = () => fireEvent.click(within(points()).getByRole("button", { name: "Swap northing and easting" }));
     swap();
     fireEvent.change(within(ex).getByLabelText("Convert coordinates to"), { target: { value: "geographic" } });
     // Converting to latitude and longitude already gives them, so the extra column isn't offered.

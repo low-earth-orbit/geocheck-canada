@@ -1,5 +1,5 @@
 {
-  "name": "geodesy",
+  "name": "geocheck-canada",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -10,7 +10,8 @@
     "start": "npx serve out",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "brand": "node scripts/make-brand.mjs"
   },
   "dependencies": {
     "geographiclib-geodesic": "^2.2.0",
