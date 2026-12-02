@@ -62,6 +62,7 @@ export function WhatIf({ input, result, preview, onPreview, onAccept }: Props) {
 
   return (
     <section className="whatif" aria-label="What if">
+      <h2>What if</h2>
       {alts.length > 0 && (
         <div className="wi-block">
           <label htmlFor="wi-crs">Read the values in another projection</label>

@@ -1,10 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/** Requests to anywhere but this site: COGO makes none. */
+/**
+ * Requests to anywhere but this site: COGO makes none. The checker's street map tiles are the one exception
+ * some of these tests pass through; they are answered here so no test reaches the real tile server.
+ */
 function external(page: Page) {
   const seen: string[] = [];
+  void page.route("https://tile.openstreetmap.org/**", (r) => r.fulfill({ status: 204 }));
   page.on("request", (r) => {
-    if (!/^(http:\/\/localhost:4319|data:|blob:)/.test(r.url())) seen.push(r.url());
+    if (!/^(http:\/\/localhost:4319|data:|blob:|https:\/\/tile\.openstreetmap\.org\/)/.test(r.url())) seen.push(r.url());
   });
   return seen;
 }
@@ -49,8 +53,9 @@ test("the sample traverse closes, adjusts, and its CSV loads into the checker", 
   await page.goto("/check/");
   await page.getByRole("button", { name: "Paste text" }).click();
   await page.getByLabel("File contents").fill(text);
-  await expect(page.getByRole("row", { name: /Projection/ }).first()).toContainText("New Brunswick Stereographic");
   await expect(page.getByRole("region", { name: "Report" })).not.toContainText(/R0[1-3]|R12/);
+  await page.getByRole("tab", { name: "Label" }).click();
+  await expect(page.getByRole("row", { name: /Projection/ }).first()).toContainText("New Brunswick Stereographic");
   expect(seen).toEqual([]);
 });
 

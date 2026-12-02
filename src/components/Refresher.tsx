@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { epoch, frame, height, shape, type Origin } from "@/lib/refresher/figures";
 import { EpochFigure, FrameFigure, HeightFigure, ShapeFigure } from "./Figures";
 import { examples, parts } from "@/lib/refresher/labels";
+import { useShortcuts } from "./Shortcuts";
 
 const ids = ["shape", "frame", "epoch", "height", "recipe"] as const;
 const titles = ["1 Shape", "2 Frame", "3 Epoch", "4 Height", "5 Full label"];
@@ -45,6 +46,11 @@ export function Refresher() {
     goTo(cur + d);
     document.querySelector('nav[aria-label="Steps"]')?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
+
+  useShortcuts([
+    { keys: "ArrowRight", label: "Next step", group: "Learn", when: cur < 4, run: () => step(1) },
+    { keys: "ArrowLeft", label: "Previous step", group: "Learn", when: cur > 0, run: () => step(-1) },
+  ]);
 
   const s1 = shape(flat);
   const s2 = frame(origin, off);

@@ -13,10 +13,12 @@ import {
   type ImportedPoints, type Kind, type LonLat, type MapFeature, type View,
 } from "@/lib/mapmode/features";
 import { completeHeights, currentEpoch, resolveProjection, type ProjectionChoice } from "@/lib/mapmode/point";
-import type { Basemap, MapCanvasProps, Tool } from "./MapCanvas";
+import type { Basemap, MapCanvasProps, MapCommands, Tool } from "./MapCanvas";
 import { PointPanel, type HeightView } from "./PointPanel";
 import { FeatureList } from "./FeatureList";
 import { FindBox } from "./FindBox";
+import { useShortcuts } from "@/components/Shortcuts";
+import { copyText, useContextMenu } from "@/components/ContextMenu";
 
 const MapCanvas = dynamic<MapCanvasProps>(() => import("./MapCanvas"), {
   ssr: false,
@@ -24,16 +26,27 @@ const MapCanvas = dynamic<MapCanvasProps>(() => import("./MapCanvas"), {
 });
 
 const TOOLS: { id: Tool; text: string; hint: string; touch?: string }[] = [
-  { id: "pick", text: "Pick", hint: "Click the map to read a point. Right-click drops a pin. With the keyboard: focus the map, move it with the arrow keys, and press Enter to read the centre.", touch: "Tap the map to read a point. Press and hold to drop a pin." },
-  { id: "pin", text: "Pin", hint: "Click to drop a pin.", touch: "Tap to drop a pin." },
-  { id: "line", text: "Line", hint: "Click to add vertices; click the last vertex again (or press Enter) to finish. Esc cancels." },
-  { id: "shape", text: "Shape", hint: "Click to add corners; click the first corner (or press Enter) to close. Esc cancels." },
-  { id: "edit", text: "Edit", hint: "Click a pin, line or shape to select it, then drag it or its corners. Click a midpoint to add a corner, right-click a corner to remove it, and press Delete to remove the item." },
+  {
+    id: "select", text: "Select",
+    hint: "Click the map to read a point, or a pin, line or area to select it. Drag a pin or a corner to move it; hold Shift to snap it onto another. Right-click for more.",
+    touch: "Tap the map to read a point, or a pin, line or area to select it. Drag a pin or a corner to move it. Press and hold to drop a pin.",
+  },
+  { id: "pin", text: "Point", hint: "Click to drop a pin. Delete removes the last one.", touch: "Tap to drop a pin." },
+  {
+    id: "line", text: "Line",
+    hint: "Click to add corners; click the last one again (or press Enter) to finish. Hold Shift to snap to a pin or corner. Delete removes the last corner. Esc cancels.",
+    touch: "Tap to add corners; tap the last one again to finish.",
+  },
+  {
+    id: "shape", text: "Area",
+    hint: "Click to add corners; click the first one (or press Enter) to close. Hold Shift to snap to a pin or corner. Delete removes the last corner. Esc cancels.",
+    touch: "Tap to add corners; tap the first one to close.",
+  },
 ];
 const GROUPS = ["UTM", "MTM", "Provincial", "Geographic"] as const;
 const BASEMAPS: { id: Basemap; text: string }[] = [
-  { id: "cbmt", text: "Canada Base Map (NRCan)" },
   { id: "osm", text: "OpenStreetMap" },
+  { id: "cbmt", text: "Canada Base Map (NRCan)" },
   { id: "outline", text: "Outlines only (no requests)" },
 ];
 const DEMS: { id: DemKind; text: string }[] = [
@@ -42,11 +55,10 @@ const DEMS: { id: DemKind; text: string }[] = [
 ];
 
 const ICON: Record<Tool, ReactNode> = {
-  pick: <><circle cx="8" cy="8" r="4.5" /><path d="M8 1v3M8 12v3M1 8h3M12 8h3" /></>,
+  select: <path d="M3 2l9.5 4.2-4 1.4-1.4 4z" />,
   pin: <><path d="M8 15s5-5 5-8.5a5 5 0 0 0-10 0C3 10 8 15 8 15z" /><circle cx="8" cy="6.5" r="1.6" /></>,
   line: <path d="M1.5 13l4.5-6 3.5 3.5L14.5 3" />,
   shape: <path d="M8 1.5l6 4.5-2.3 7.5H4.3L2 6z" />,
-  edit: <path d="M11 2l3 3-8.5 8.5H2.5v-3z" />,
 };
 const ToolIcon = ({ id }: { id: Tool }) => (
   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">{ICON[id]}</svg>
@@ -67,7 +79,8 @@ function useMedia(query: string): boolean {
   );
 }
 
-const VIEW_KEY = "geo.map.view.v1";
+// v2: the opening view changed (Canada, zoomed in), so views stored from the old, wider default are dropped once.
+const VIEW_KEY = "geo.map.view.v2";
 const PANEL_KEY = "geo.map.panel.v1";
 const SHEET_KEY = "geo.map.sheet.v1";
 /** The phone sheet snaps to three heights; the peek is a fixed height, the others fractions of the map. */
@@ -95,8 +108,8 @@ const centroid = (cs: LonLat[]): LonLat => [cs.reduce((s, c) => s + c[0], 0) / c
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function MapMode() {
-  const [tool, setTool] = useState<Tool>("pick");
-  const [basemap, setBasemap] = useState<Basemap>("cbmt");
+  const [tool, setTool] = useState<Tool>("select");
+  const [basemap, setBasemap] = useState<Basemap>("osm");
   const [choice, setChoice] = useState<ProjectionChoice>("auto-utm");
   const [demKind, setDemKind] = useState<DemKind>("dtm");
   const [features, setFeatures] = useState<MapFeature[]>([]);
@@ -107,6 +120,7 @@ export function MapMode() {
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [view, setView] = useState<View>({ lon: -96, lat: 60, zoom: 3 });
   const [initialView, setInitialView] = useState<View | undefined>();
+  const viewReported = useRef(false);
   const [flyTo, setFlyTo] = useState<MapCanvasProps["flyTo"]>(null);
   const [geoid, setGeoid] = useState<GeoidGrid | undefined>();
   const [dem, setDem] = useState<Record<string, number | null>>({});
@@ -125,8 +139,6 @@ export function MapMode() {
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
   const wasDrag = useRef(false);
-  const hideBtn = useRef<HTMLButtonElement>(null);
-  const showBtn = useRef<HTMLButtonElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsBtn = useRef<HTMLButtonElement>(null);
   const settingsBox = useRef<HTMLDivElement>(null);
@@ -176,7 +188,8 @@ export function MapMode() {
     if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify(features));
   }, [features, loaded]);
   useEffect(() => {
-    if (loaded) localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+    // Only a view the map has reported is worth keeping; the placeholder above would undo the opening fit on Canada.
+    if (loaded && viewReported.current) localStorage.setItem(VIEW_KEY, JSON.stringify(view));
   }, [view, loaded]);
 
   // Terrain heights for the picked point and every vertex, read once each.
@@ -220,15 +233,57 @@ export function MapMode() {
   const crsAt = (c: LonLat): Crs => resolveProjection(choice, c[0], c[1]);
   const listCrs = crsAt(focus ?? (features.length ? centroid(features.flatMap((f) => f.coords)) : [view.lon, view.lat]));
 
+  const mapCommands = useRef<MapCommands | null>(null);
+  // Pins dropped since the Point tool was chosen, newest last: Delete takes them back one at a time.
+  const dropped = useRef<string[]>([]);
+  useEffect(() => { dropped.current = []; }, [tool]);
   const onCreate = (id: string, kind: Kind, coords: LonLat[]) => {
     setFeatures((fs) => [...fs, { id, kind, name: nextName(fs, kind), code: "", coords }]);
-    if (kind === "pin") setSelectedId(id);
+    if (kind === "pin") { setSelectedId(id); dropped.current.push(id); }
   };
-  const onEdit = (id: string, coords: LonLat[]) => setFeatures((fs) => fs.map((f) => (f.id === id ? { ...f, coords } : f)));
+  // The last few states of the list, so a drag or a delete by mistake can be taken back with Ctrl or ⌘ + Z.
+  const past = useRef<MapFeature[][]>([]);
+  const change = (next: MapFeature[], said?: string) => {
+    past.current = [...past.current.slice(-29), features];
+    setFeatures(next);
+    if (said) ctx.say(`${said} Undo with ${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"}Z.`);
+  };
+  const undo = () => {
+    const before = past.current.pop();
+    if (!before) return;
+    setFeatures(before);
+    if (selectedId && !before.some((f) => f.id === selectedId)) setSelectedId(null);
+    ctx.say("Undone.");
+  };
+  const word = (f: MapFeature) => (f.kind === "shape" ? "area" : f.kind);
+  const onEdit = (id: string, coords: LonLat[]) => {
+    const f = features.find((x) => x.id === id);
+    if (f) change(features.map((x) => (x.id === id ? { ...x, coords } : x)), `Moved ${f.kind === "pin" ? "pin" : `a corner of ${word(f)}`} ${f.name}.`);
+  };
   const patch = (id: string, p: Partial<MapFeature>) => setFeatures((fs) => fs.map((f) => (f.id === id ? { ...f, ...p } : f)));
   const remove = (id: string) => {
-    setFeatures((fs) => fs.filter((f) => f.id !== id));
+    const f = features.find((x) => x.id === id);
+    if (!f) return;
+    change(features.filter((x) => x.id !== id), `Deleted ${word(f)} ${f.name}.`);
     if (selectedId === id) setSelectedId(null);
+    dropped.current = dropped.current.filter((x) => x !== id);
+  };
+  /** A line or area being drawn loses its last corner. False when nothing is being drawn. */
+  const undoCorner = () => {
+    if (!mapCommands.current?.undoCorner()) return false;
+    ctx.say("Removed the last corner.");
+    return true;
+  };
+  /** Delete means "take back the last thing" while drawing, and "delete what is selected" otherwise. */
+  const del = () => {
+    if (tool === "line" || tool === "shape") { undoCorner(); return; }
+    if (tool === "pin") {
+      for (let id = dropped.current.pop(); id; id = dropped.current.pop()) {
+        if (features.some((f) => f.id === id)) { remove(id); return; }
+      }
+      return;
+    }
+    if (selectedId) remove(selectedId);
   };
   const pick = (c: LonLat | null, accuracy?: number) => {
     setPicked(c);
@@ -243,6 +298,49 @@ export function MapMode() {
     setPickedAccuracy(undefined);
   };
   const pinPicked = () => { if (picked) addPin(picked, pickedAccuracy); };
+
+  // Right-click on the map with the Select tool. Corners are added and removed here; the rest is also in the panel.
+  const ctx = useContextMenu();
+  const mapMenu: NonNullable<MapCanvasProps["onMenu"]> = (at) => {
+    const ll = (c: LonLat) => `${c[1].toFixed(7)}, ${c[0].toFixed(7)}`;
+    const copy = (c: LonLat) => void copyText(ll(c), "latitude, longitude").then(ctx.say);
+    const here = [
+      { text: "Read this point", run: () => { pick(at.lonLat); if (following) stopFollowing(); } },
+      { text: "Drop a pin here", run: () => addPin(at.lonLat) },
+      "-" as const,
+      { text: "Copy latitude, longitude here", run: () => copy(at.lonLat) },
+      { text: "Centre the map here", run: () => fly({ center: at.lonLat, zoom: view.zoom }) },
+    ];
+    const f = at.featureId ? features.find((x) => x.id === at.featureId) : undefined;
+    if (!f) { ctx.open(at, "Map", here); return; }
+    const name = `${word(f)} ${f.name}`;
+    const del = { text: `Delete ${name}`, danger: true, run: () => remove(f.id) };
+    if (f.kind === "pin") {
+      ctx.open(at, `Pin ${f.name}`, [
+        { text: "Show its coordinates and heights", run: () => { setSelectedId(f.id); setPicked(null); } },
+        { text: "Copy latitude, longitude", run: () => copy(f.coords[0]) },
+        "-",
+        del,
+      ]);
+    } else if (at.corner !== undefined) {
+      const i = at.corner, least = f.kind === "shape" ? 3 : 2;
+      ctx.open(at, `Corner of ${name}`, [
+        { text: "Remove this corner", disabled: f.coords.length <= least, run: () => change(features.map((x) => (x.id === f.id ? { ...x, coords: x.coords.filter((_, k) => k !== i) } : x)), `Removed a corner of ${name}.`) },
+        { text: "Read this point", run: () => pick(f.coords[i]) },
+        { text: "Copy latitude, longitude", run: () => copy(f.coords[i]) },
+        "-",
+        del,
+      ]);
+    } else {
+      const after = at.edge ?? f.coords.length - 1;
+      ctx.open(at, `${name.charAt(0).toUpperCase()}${name.slice(1)}`, [
+        { text: "Add a corner here", run: () => change(features.map((x) => (x.id === f.id ? { ...x, coords: [...x.coords.slice(0, after + 1), at.lonLat, ...x.coords.slice(after + 1)] } : x)), `Added a corner to ${name}.`) },
+        ...here.slice(0, 2),
+        "-",
+        del,
+      ]);
+    }
+  };
 
   // The device's position: once, or followed until the map is moved by hand or Follow is turned off.
   const located = (p: GeolocationPosition, zoom?: number) => {
@@ -323,12 +421,31 @@ export function MapMode() {
     history.replaceState(null, "", hash || location.pathname);
     void navigator.clipboard?.writeText(url).catch(() => undefined);
     setLinkNote(
-      `Link copied${pins.length > MAX_LINK_PINS ? ` with the first ${MAX_LINK_PINS} pins` : pins.length ? ` with ${pins.length} pin${pins.length > 1 ? "s" : ""}` : ""}. Lines and shapes stay in this browser; send them as a file.`,
+      `Link copied${pins.length > MAX_LINK_PINS ? ` with the first ${MAX_LINK_PINS} pins` : pins.length ? ` with ${pins.length} pin${pins.length > 1 ? "s" : ""}` : ""}. Lines and areas stay in this browser; send them as a file.`,
     );
   };
 
   const t = TOOLS.find((x) => x.id === tool)!;
   const hint = (phone || touch) && t.touch ? t.touch : t.hint;
+
+  useShortcuts([
+    { keys: "/", label: "Search for a place or coordinates", group: "Map", run: () => document.getElementById("mm-find")?.focus() },
+    {
+      keys: "Escape", group: "Map", when: tool !== "select" || !!selectedId,
+      label: tool !== "select" ? "Stop drawing and go back to Select" : "Let go of what is selected",
+      run: () => (tool !== "select" ? setTool("select") : setSelectedId(null)),
+    },
+    { keys: "mod+z", label: "Undo the last corner while drawing, or the last move or delete", group: "Map", run: () => { if (!undoCorner()) undo(); } },
+    {
+      keys: "Delete", group: "Map", when: tool !== "select" || !!selectedId, run: del,
+      label: tool === "select" ? "Delete the selected pin, line or area" : tool === "pin" ? "Remove the last pin dropped" : "Remove the last corner while drawing",
+    },
+    { keys: "Shift", label: "Hold while dragging or drawing to snap onto the nearest pin or corner", group: "Map" },
+    { keys: "Enter", label: "Finish the line or area being drawn", group: "Map", when: tool === "line" || tool === "shape" },
+    { keys: "Click", label: "Read a point, or select a pin, line or area", group: "Mouse" },
+    { keys: "Drag", label: "Move a pin or a corner; drag the map to move it", group: "Mouse" },
+    { keys: "Right-click", label: "More: drop a pin, add or remove a corner, delete, copy coordinates", group: "Mouse" },
+  ]);
   const focusHeights = focus ? heightsAt(focus, selected?.kind === "pin" ? selected.typed : undefined) : null;
   const chooseSnap = (s: Snap) => {
     setSnap(s);
@@ -337,7 +454,6 @@ export function MapMode() {
   const setPanel = (open: boolean) => {
     setPanelOpen(open);
     keep.set(PANEL_KEY, open ? "1" : "0");
-    requestAnimationFrame(() => (open ? hideBtn : showBtn).current?.focus());
   };
   // Drag the handle to any height; on release the sheet snaps to the nearest of peek, half and full. A tap steps through them.
   const grabDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -369,14 +485,14 @@ export function MapMode() {
   };
   const goTo = (c: LonLat, bbox?: [number, number, number, number]) => {
     pick(c);
-    setTool("pick");
+    setTool("select");
     chooseSnap("peek");
     fly(bbox ? { bounds: [[bbox[0], bbox[1]], [bbox[2], bbox[3]]] } : { center: c });
   };
   const crsSelect = (
     <label className="mm-field">
-      Coordinates in
-      <select value={choice} onChange={(e) => setChoice(e.target.value)}>
+      <span>Coordinates in</span>
+      <select title="Coordinates in" value={choice} onChange={(e) => setChoice(e.target.value)}>
         <option value="auto-utm">UTM, zone under the point</option>
         <option value="auto-mtm">MTM, zone under the point</option>
         {GROUPS.map((g) => (
@@ -388,11 +504,11 @@ export function MapMode() {
     </label>
   );
   const settingsButton = (
-    <button ref={settingsBtn} className="mm-settings-btn" aria-expanded={settingsOpen} aria-controls="mm-settings" onClick={() => setSettingsOpen((o) => !o)}>
+    <button ref={settingsBtn} className="mm-settings-btn" title="Settings: base map and heights" aria-expanded={settingsOpen} aria-controls="mm-settings" onClick={() => setSettingsOpen((o) => !o)}>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
         <path d="M2 4h7M12 4h2M2 12h2M7 12h7" /><circle cx="10.5" cy="4" r="1.5" /><circle cx="5.5" cy="12" r="1.5" />
       </svg>
-      Settings
+      <span>Settings</span>
     </button>
   );
 
@@ -400,14 +516,20 @@ export function MapMode() {
   const toolButtons = (
     <div className="mm-tools">
       {TOOLS.map((x) => (
-        <button key={x.id} aria-pressed={tool === x.id} onClick={() => setTool(x.id)}><ToolIcon id={x.id} />{x.text}</button>
+        <button key={x.id} title={x.text} aria-pressed={tool === x.id} onClick={() => setTool(x.id)}><ToolIcon id={x.id} /><span>{x.text}</span></button>
       ))}
     </div>
   );
   const locateTools = (
     <div className="mm-tools mm-locate-tools">
-      <button onClick={myPosition}>My location</button>
-      <button aria-pressed={following} onClick={toggleFollow} title="Keep the map on the device's position">Follow</button>
+      <button onClick={myPosition} title="My location">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="6" /><path d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5" /></svg>
+        <span>My location</span>
+      </button>
+      <button aria-pressed={following} onClick={toggleFollow} title="Follow: keep the map on the device's position">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M20 4 4 10.5l6.5 3L13.5 20 20 4Z" /></svg>
+        <span>Follow</span>
+      </button>
     </div>
   );
   const settingsFold = (
@@ -427,26 +549,10 @@ export function MapMode() {
       </label>
     </div>
   );
-  const privacy = "Map tiles and terrain heights come from NRCan (or OpenStreetMap if you choose it), so those servers see the area you look at. Your pins, lines and shapes stay in this browser.";
+  const privacy = "Map tiles come from OpenStreetMap (or NRCan if you choose it) and terrain heights from NRCan, so those servers see the area you look at. Your pins, lines and areas stay in this browser.";
 
-  const details = (
-    <aside className={`mm-panel mm-float${phone ? " mm-sheet" : ""}`} aria-label="Details">
-      {phone ? (
-        <button
-          className="mm-handle"
-          aria-expanded={snap !== "peek"}
-          onPointerDown={grabDown}
-          onPointerMove={grabMove}
-          onPointerUp={grabUp}
-          onPointerCancel={() => { drag.current = null; setDragH(null); }}
-          onClick={grabClick}
-        >
-          {snap === "full" ? "Show the map" : "More: pins and export"}
-        </button>
-      ) : (
-        <button ref={hideBtn} className="mm-hide" onClick={() => setPanel(false)}>Hide</button>
-      )}
-      <div className="mm-panel-scroll">
+  const pointSection = (
+    <>
         {focus && focusHeights ? (
           <PointPanel
             title={selected?.kind === "pin" ? `Pin ${selected.name}` : "Picked point"}
@@ -465,14 +571,16 @@ export function MapMode() {
           <section className="mm-point" aria-label="Point">
             <h2>No point yet</h2>
             <div className="mm-sec">
-              <p className="note">{phone ? "Tap the map, use My location, or search above the map." : "Click the map with the Pick tool, search above, or select a pin."}</p>
+              <p className="note">{phone ? "Tap the map, use My location, or search above the map." : "Click the map, search on the left, or select a pin."}</p>
             </div>
           </section>
         )}
         {demFailed && <p className="note warn mm-sec">NRCan&apos;s elevation model didn&apos;t answer, so terrain heights are missing. You can type a known height on a pin.</p>}
-
-        <section className="mm-features" aria-label="Pins, lines and shapes">
-          <h2>Pins, lines and shapes</h2>
+    </>
+  );
+  const featuresSection = (
+        <section className="mm-features" aria-label="Pins, lines and areas">
+          <h2>Pins, lines and areas</h2>
           <div className="mm-sec">
             <FeatureList
               compact={phone}
@@ -492,12 +600,13 @@ export function MapMode() {
                 Measured in {listCrs.name}. Ground distances use heights from the {demKind === "dsm" ? "surface" : "terrain"} model (or typed ones).{" "}
                 <button className="link" onClick={() => setUnticked(new Set())}>Tick all</button>{" · "}
                 <button className="link" onClick={() => setUnticked(new Set(features.map((f) => f.id)))}>Untick all</button>{" · "}
-                <button className="link" onClick={() => { if (confirm("Remove every pin, line and shape from this browser?")) { setFeatures([]); setSelectedId(null); } }}>Clear all</button>
+                <button className="link" onClick={() => { if (confirm("Remove every pin, line and area from this browser?")) { setFeatures([]); setSelectedId(null); } }}>Clear all</button>
               </p>
             )}
           </div>
         </section>
-
+  );
+  const exportSection = (
         <section className="mm-export" aria-label="Export">
           <h2>Export</h2>
           <div className="mm-sec">
@@ -516,11 +625,55 @@ export function MapMode() {
             {linkNote && <p className="note">{linkNote}</p>}
           </div>
         </section>
+  );
+
+  const details = (
+    <aside id="mm-details" className={`mm-panel${phone ? " mm-float mm-sheet" : ""}`} aria-label="Details">
+      {phone ? (
+        <button
+          className="mm-handle"
+          aria-expanded={snap !== "peek"}
+          onPointerDown={grabDown}
+          onPointerMove={grabMove}
+          onPointerUp={grabUp}
+          onPointerCancel={() => { drag.current = null; setDragH(null); }}
+          onClick={grabClick}
+        >
+          {snap === "full" ? "Show the map" : "More: pins and export"}
+        </button>
+      ) : null}
+      <div className="mm-panel-scroll">
+        {pointSection}
+        {featuresSection}
+        {exportSection}
 
         {phone && <p className="note mm-sec">{privacy}</p>}
       </div>
     </aside>
   );
+
+  const findBox = <FindBox center={[view.lon, view.lat]} onGo={goTo} />;
+  const canvas = loaded ? <MapCanvas
+    basemap={basemap}
+    tool={tool}
+    features={features}
+    selectedId={selectedId}
+    picked={focus}
+    myLocation={myLocation}
+    flyTo={flyTo}
+    initialView={initialView}
+    // On a desktop the panel and bars are docked beside the map, not over it, so nothing covers the canvas.
+    inset={phone ? { bottom: PEEK_PX, top: 64 } : undefined}
+    onPick={(c) => { pick(c); if (following) stopFollowing(); }}
+    onLongPress={(c) => addPin(c)}
+    onMenu={mapMenu}
+    onUserMove={() => { if (following) { stopFollowing(); setLocating("Stopped following: the map was moved."); } }}
+    onCreate={onCreate}
+    onEdit={onEdit}
+    onSelect={(id) => { if (id) { setSelectedId(id); setPicked(null); } }}
+    onView={(v) => { viewReported.current = true; setView(v); }}
+    commands={mapCommands}
+  /> : <div className="map mm-map map-loading">Loading map…</div>;
 
   const sheetHeight = dragH !== null ? `${dragH}px` : sheetCss(snap);
   return (
@@ -530,7 +683,7 @@ export function MapMode() {
         {phone ? (
           <>
             <div className="mm-bar mm-float" role="toolbar" aria-label="Map tools" onKeyDown={closeSettings}>
-              <FindBox center={[view.lon, view.lat]} onGo={goTo} />
+              {findBox}
               {settingsButton}
               {toolButtons}
               {hintEl}
@@ -538,60 +691,75 @@ export function MapMode() {
             </div>
             <div className="mm-rstack">{locateTools}</div>
             {details}
+            {canvas}
           </>
         ) : (
           <>
-            <div className="mm-bar mm-float" role="toolbar" aria-label="Map tools" onKeyDown={closeSettings}>
-              {toolButtons}
-              {locateTools}
-              <div className="mm-right">
-                {crsSelect}
-                {settingsButton}
-                <div className="mm-pop" id="mm-settings" role="group" aria-label="Map settings" ref={settingsBox} hidden={!settingsOpen}>
-                  <fieldset>
-                    <legend>Base map</legend>
-                    {BASEMAPS.map((b) => (
-                      <label key={b.id} className="choice"><input type="radio" name="mm-basemap" checked={basemap === b.id} onChange={() => setBasemap(b.id)} />{b.text}</label>
-                    ))}
-                  </fieldset>
-                  <fieldset>
-                    <legend>Heights from</legend>
-                    {DEMS.map((d) => (
-                      <label key={d.id} className="choice"><input type="radio" name="mm-dem" checked={demKind === d.id} onChange={() => setDemKind(d.id)} />{d.text}</label>
-                    ))}
-                  </fieldset>
-                  <p className="note">{privacy}</p>
-                  <p className="note">Esc or Settings closes this.</p>
+            {/* A workspace in three parts: the list on the left, the map in the middle with its tools floating at the
+                bottom, and the details of the point in hand on the right. Hiding the panels gives the map the window. */}
+            <div className="mm-body">
+              {panelOpen && (
+                <div className="mm-side">
+                  <div className="mm-search">{findBox}</div>
+                  <div className="mm-panel-scroll">{loaded && featuresSection}{loaded && exportSection}</div>
+                </div>
+              )}
+              <div className="mm-main">
+                <div className="mm-canvas">
+                  {canvas}
+                  {hintEl}
+                  <div className="mm-dock" role="toolbar" aria-label="Map tools" onKeyDown={closeSettings}>
+                    {toolButtons}
+                    <span className="mm-sep" aria-hidden="true" />
+                    {locateTools}
+                    <div className="mm-right">
+                      {settingsButton}
+                      <div className="mm-pop" id="mm-settings" role="group" aria-label="Map settings" ref={settingsBox} hidden={!settingsOpen}>
+                        {!panelOpen && crsSelect}
+                        <fieldset>
+                          <legend>Base map</legend>
+                          {BASEMAPS.map((b) => (
+                            <label key={b.id} className="choice"><input type="radio" name="mm-basemap" checked={basemap === b.id} onChange={() => setBasemap(b.id)} />{b.text}</label>
+                          ))}
+                        </fieldset>
+                        <fieldset>
+                          <legend>Heights from</legend>
+                          {DEMS.map((d) => (
+                            <label key={d.id} className="choice"><input type="radio" name="mm-dem" checked={demKind === d.id} onChange={() => setDemKind(d.id)} />{d.text}</label>
+                          ))}
+                        </fieldset>
+                        <p className="note">{privacy}</p>
+                        <p className="note">Esc or Settings closes this.</p>
+                      </div>
+                    </div>
+                    <span className="mm-sep" aria-hidden="true" />
+                    <button
+                      className="mm-toggle" aria-expanded={panelOpen} aria-controls="mm-details"
+                      aria-label={panelOpen ? "Hide details" : "Show details"} title={panelOpen ? "Hide the side panels" : "Show the side panels"}
+                      onClick={() => setPanel(!panelOpen)}
+                    >
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+                        <rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M8.5 4.5v15M15.5 4.5v15" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="mm-side">
-              <div className="mm-search mm-float"><FindBox center={[view.lon, view.lat]} onGo={goTo} /></div>
-              {!loaded ? null : panelOpen ? details : <button ref={showBtn} className="mm-show mm-float" onClick={() => setPanel(true)}>Show details</button>}
+              {panelOpen && (
+                <aside id="mm-details" className="mm-inspect" aria-label="Details">
+                  <div className="mm-panel-scroll">
+                    {loaded && pointSection}
+                    <section className="mm-crs" aria-label="Coordinate system">
+                      <div className="mm-sec">{crsSelect}</div>
+                    </section>
+                  </div>
+                </aside>
+              )}
             </div>
           </>
         )}
-        {loaded ? <MapCanvas
-          basemap={basemap}
-          tool={tool}
-          features={features}
-          selectedId={selectedId}
-          picked={focus}
-          myLocation={myLocation}
-          flyTo={flyTo}
-          initialView={initialView}
-          inset={phone ? { bottom: PEEK_PX } : { left: panelOpen ? 400 : 0 }}
-          onPick={(c) => { pick(c); if (following) stopFollowing(); }}
-          onLongPress={(c) => addPin(c)}
-          onUserMove={() => { if (following) { stopFollowing(); setLocating("Stopped following: the map was moved."); } }}
-          onCreate={onCreate}
-          onEdit={onEdit}
-          onSelect={(id) => id && setSelectedId(id)}
-          onRemove={remove}
-          onView={setView}
-        /> : <div className="map mm-map map-loading">Loading map…</div>}
       </div>
-      {!phone && hintEl}
+      {ctx.menu}
     </main>
   );
 }

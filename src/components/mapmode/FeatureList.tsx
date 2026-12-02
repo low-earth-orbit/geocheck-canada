@@ -7,7 +7,7 @@ import type { MapFeature } from "@/lib/mapmode/features";
 
 const m = (v: number | undefined, dp = 2) => (v === undefined ? "—" : `${v.toFixed(dp)} m`);
 const area = (a: number) => (a >= 10000 ? `${(a / 10000).toFixed(4)} ha` : `${a.toFixed(1)} m²`);
-const KIND: Record<MapFeature["kind"], string> = { pin: "Pin", line: "Line", shape: "Shape" };
+const KIND: Record<MapFeature["kind"], string> = { pin: "Pin", line: "Line", shape: "Area" };
 
 type Props = {
   features: MapFeature[];
@@ -79,7 +79,7 @@ function RenameForm({ f, onRename, onDone }: { f: MapFeature; onRename: Props["o
 
 export function FeatureList({ features, crs, selectedId, checked, hAt, onSelect, onCheck, onRename, onDelete, onShow, compact }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null);
-  if (!features.length) return <p className="note">Nothing drawn yet. Pick a tool above the map to drop pins, draw lines or draw shapes.</p>;
+  if (!features.length) return <p className="note">Nothing drawn yet. Choose the Point, Line or Area tool to drop pins and draw.</p>;
   const grid = crs.kind === "projected";
   return (
     <ol className="mm-list">
