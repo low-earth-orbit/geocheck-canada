@@ -321,14 +321,14 @@ export function Cogo() {
                   arrow={showArrow ? { at: trav.closing!.known, dE: trav.linear!.dE, dN: trav.linear!.dN } : undefined}
                   labels
                   ariaLabel={`Plot of ${plural(pts.list.length, "known point")}${computed.length ? ` and ${computed.length} computed` : ""} on the grid${trav.legs.length ? `, with ${plural(trav.legs.length, "traverse leg")}` : ""}`}
-                  caption={
+                  caption={(times) => (
                     <>
                       <span className="lg-key"><span className="lp-key known" aria-hidden="true" /> Known</span>
                       <span className="lg-key"><span className="lp-key computed" aria-hidden="true" /> Computed{trav.adjusted ? " (adjusted)" : ""}</span>
-                      {showArrow && <span>The arrow shows the misclosure at an enlarged scale.</span>}
+                      {showArrow && <span>The red arrow shows the misclosure{times > 1 ? `, drawn ${times.toLocaleString()} times its size` : ""}.</span>}
                       <span className="note">Drawn on the grid, north up.</span>
                     </>
-                  }
+                  )}
                 />
               </section>
             )}

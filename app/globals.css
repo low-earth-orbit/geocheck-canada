@@ -4,8 +4,10 @@
 :root{
   color-scheme:light dark;
   --head-h:44px;
-  /* One width for the side panels of the checker and the map, so switching between them moves nothing. */
-  --side-w:clamp(272px,22vw,320px);
+  /* Docked panels, left (side) and right (props): the same widths in the checker and on the map, so switching between
+     them moves nothing. A width dragged with the panel's edge replaces the default. */
+  --side-w:var(--side-user,clamp(272px,22vw,320px));
+  --props-w:var(--props-user,clamp(272px,22vw,320px));
   --page:light-dark(#f5f7fa,#11151b);
   --bg:light-dark(#ffffff,#1a1f27);
   --sub:light-dark(#f3f5f8,#151a21);
@@ -212,9 +214,9 @@ body:has(>.mapmode){height:100dvh}
 
 /* Checker: a panel docked on the left, the map filling the rest, the points table docked under the map. */
 .ck{position:relative;display:flex;flex:1;min-height:540px;background:var(--bg)}
-.ck-side{flex:none;width:var(--panel-w);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--bg)}
+.ck-side{position:relative;flex:none;width:var(--panel-w);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--bg)}
 .ck{--panel-w:var(--side-w)}
-.ck-props{flex:none;width:var(--panel-w);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--bg)}
+.ck-props{position:relative;flex:none;width:var(--props-w);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--bg)}
 .ck-h{margin:0;font-size:12px;font-weight:600}
 /* Between a phone and a wide window there is no room for three columns: the label panel sits under the findings. */
 @media(min-width:721px) and (max-width:1080px){
@@ -454,7 +456,7 @@ button.map-chip:hover{background:var(--sub)}
 .mapmode{--side:var(--side-w)}
 .mapmode:not(.mm-phone) .mm-viewport{display:flex;flex-direction:column}
 .mm-body{flex:1;min-height:0;display:flex}
-.mm-inspect{flex:none;width:var(--side);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--bg)}
+.mm-inspect{position:relative;flex:none;width:var(--props-w);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--bg)}
 .mm-search{flex:none;padding:10px 12px;border-bottom:1px solid var(--border)}
 .mm-search .mm-find{flex:none;max-width:none}
 .mm-search .mm-find label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -518,7 +520,7 @@ button.map-chip:hover{background:var(--sub)}
 .mm-pop fieldset{background:transparent}
 .mm-pop .note{margin:0}
 .mm-hint{margin:0;padding:6px 14px;background:var(--bg);border-top:1px solid var(--border);max-width:none;flex:none}
-.mm-side{flex:none;width:var(--side);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--bg)}
+.mm-side{position:relative;flex:none;width:var(--side);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--bg)}
 .mm-panel{position:relative;display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow:hidden;background:var(--bg)}
 .mm-side .mm-panel{flex:1 1 0}
 :is(.mm-panel,.mm-side,.mm-inspect) section{border-bottom:1px solid var(--rule)}
@@ -544,10 +546,17 @@ button.map-chip:hover{background:var(--sub)}
 .mm-item:last-child{border-bottom:0}
 .mm-item.mm-selected{background:var(--blueT);box-shadow:inset 3px 0 var(--blue);padding-left:8px;margin-left:-8px}
 .mm-item-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.mm-item-head .grow{flex:1;display:flex;gap:8px;align-items:baseline;min-width:0}
-.mm-kind{font-size:11px;color:var(--mute);width:3.2em}
+/* Kind keeps its width so names line up; a long name or code is cut short with an ellipsis instead of running
+   under the buttons (the full text is in the tooltip). */
+.mm-list{container-type:inline-size}
+.mm-item-head .grow{flex:1 1 0;display:flex;gap:8px;align-items:baseline;min-width:0;overflow:hidden}
+.mm-acts{flex:none;display:flex;gap:10px;align-items:center}
+.mm-kind{flex:none;font-size:11px;color:var(--mute);width:3.2em}
+.mm-item-name,.mm-item-code{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mm-item-name{font-weight:600}
 .mm-item-code{color:var(--ink2)}
+/* In the side panel there isn't room for a name and three buttons: the buttons go on their own line, under the name. */
+@container (max-width:340px){.mm-acts{flex-basis:100%;padding-left:24px}}
 .mm-rename{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-top:8px}
 .mm-rename label{margin:0 0 4px;font-size:11px}
 .mm-rename input{width:100%}
@@ -604,8 +613,10 @@ button.map-chip:hover{background:var(--sub)}
    keeps its line height. */
 math{font-family:var(--font-math),math;font-size:1.12em;math-style:normal}
 .calc math{vertical-align:middle;margin:0 2px}
-/* Noto Sans Math leaves blank space after a root's bar; without it "√5)" doesn't read as "√5 )". */
+/* Noto Sans Math leaves blank space after a root's bar; without it "√5)" doesn't read as "√5 )". At the end of a
+   formula only part of it is taken back, or the space before the next word goes too ("√nfor"). */
 math msqrt{margin-inline-end:-0.22em}
+math msqrt:last-child{margin-inline-end:-0.1em}
 .calc{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;margin:4px 0;overflow-wrap:anywhere}
 .kv .src{display:block;font-size:11px;color:var(--mute)}
 .kv .missing{color:var(--mute)}
@@ -760,3 +771,16 @@ button.cogo-del{font-size:16px;line-height:1;min-width:28px;min-height:34px;font
   .about-pop,.mm-pop,.map-pop,.ctx,.ck-view,.tabpanel,.step,.lf-edit{animation:none}
   .segs[data-slide]::before,.tabs[data-slide]::before,.steps[data-slide]::before{transition:none}
 }
+
+/* The handle on a docked panel's inner edge (components/PanelResizer.tsx): a thin line shows on hover, focus and drag. */
+.panel-resizer{position:absolute;top:0;bottom:0;z-index:5;width:9px;cursor:col-resize;touch-action:none}
+.panel-resizer.side{right:-5px}
+.panel-resizer.props{left:-5px}
+.panel-resizer::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:3px;background:var(--blue);opacity:0;transition:opacity .15s}
+.panel-resizer:hover::after,.panel-resizer:focus-visible::after,.resizing .panel-resizer::after{opacity:1}
+.panel-resizer:focus-visible{outline:0}
+.resizing,.resizing *{cursor:col-resize!important;user-select:none}
+/* Stacked under the left panel, the right one takes the left one's width: only the left handle sets it. */
+@media(max-width:1080px){.panel-resizer.props{display:none}}
+@media(max-width:720px){.panel-resizer{display:none}}
+.mm-phone .panel-resizer{display:none}

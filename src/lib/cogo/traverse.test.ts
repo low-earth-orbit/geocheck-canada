@@ -67,6 +67,19 @@ describe("sample link traverse (fixture computed with PROJ and GeographicLib)", 
     for (const l of r.legs) expect(l.red!.check.ok).toBe(true);
     expect(r.notes).toEqual([]);
   });
+
+  it("far outside the projection's area, a failed cross-check points at the label, not at a bug", () => {
+    // The New Brunswick coordinates read as PEI Stereographic land on the other side of the globe, where the
+    // stereographic t − T formula is millimetres out. The page has to say why, and on which legs.
+    const job = sample("traverse");
+    job.label.projection = "pei-stereo";
+    const r = run(job);
+    expect(r.legs.every((l) => !l.red!.check.ok && l.red!.check.outside)).toBe(true);
+    const note = r.notes.find((n) => n.includes("textbook chain"))!;
+    expect(note).toMatch(/on 4 legs \(most on T1 to T2\)/);
+    expect(note).toContain("outside the usual area of Prince Edward Island Stereographic");
+    expect(note).not.toContain("bug");
+  });
 });
 
 describe("ground-as-grid mistake", () => {

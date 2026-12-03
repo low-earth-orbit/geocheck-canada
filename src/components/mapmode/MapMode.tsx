@@ -20,6 +20,7 @@ import { FeatureList } from "./FeatureList";
 import { FindBox } from "./FindBox";
 import { useShortcuts } from "@/components/Shortcuts";
 import { copyText, useContextMenu } from "@/components/ContextMenu";
+import { PanelResizer } from "@/components/PanelResizer";
 
 const MapCanvas = dynamic<MapCanvasProps>(() => import("./MapCanvas"), {
   ssr: false,
@@ -29,8 +30,8 @@ const MapCanvas = dynamic<MapCanvasProps>(() => import("./MapCanvas"), {
 const TOOLS: { id: Tool; text: string; hint: string; touch?: string }[] = [
   {
     id: "select", text: "Select",
-    hint: "Click the map to read a point, or a pin, line or area to select it. Drag a pin or corner to move it. Shift snaps to another point. Esc cancels the drag. Right-click for more.",
-    touch: "Tap the map to read a point, or a pin, line or area to select it. Drag a pin or a corner to move it. Press and hold to drop a pin.",
+    hint: "Click a pin, line or area to select it. Drag a pin or corner to move it. Shift snaps to another point. Esc cancels the drag. Right-click the map to read a point or drop a pin.",
+    touch: "Tap a pin, line or area to select it. Drag a pin or a corner to move it. Press and hold to drop a pin.",
   },
   { id: "pin", text: "Point", hint: "Click to drop a pin. Delete removes the last one.", touch: "Tap to drop a pin." },
   {
@@ -481,9 +482,9 @@ export function MapMode() {
     },
     { keys: "Shift", label: "Hold while dragging or drawing to snap onto the nearest pin or corner", group: "Map" },
     { keys: "Enter", label: "Finish the line or area being drawn", group: "Map", when: tool === "line" || tool === "shape" },
-    { keys: "Click", label: "Read a point, or select a pin, line or area", group: "Mouse" },
+    { keys: "Click", label: "Select a pin, line or area; click the map to let go", group: "Mouse" },
     { keys: "Drag", label: "Move a pin or corner (Esc cancels), or pan the map", group: "Mouse" },
-    { keys: "Right-click", label: "More: drop a pin, add or remove a corner, delete, copy coordinates", group: "Mouse" },
+    { keys: "Right-click", label: "More: read a point, drop a pin, add or remove a corner, delete, copy coordinates", group: "Mouse" },
   ]);
   const focusHeights = focus ? heightsAt(focus, selected?.kind === "pin" ? selected.typed : undefined) : null;
   const chooseSnap = (s: Snap) => {
@@ -619,7 +620,7 @@ export function MapMode() {
           <section className="mm-point" aria-label="Point">
             <h2>No point yet</h2>
             <div className="mm-sec">
-              <p className="note">{phone ? "Tap the map, use My location, or search above the map." : "Click the map, search on the left, or select a pin."}</p>
+              <p className="note">{phone ? "Press and hold the map to drop a pin, use My location, or search above the map." : "Right-click the map and choose Read this point, search on the left, or select a pin."}</p>
             </div>
           </section>
         )}
@@ -719,7 +720,7 @@ export function MapMode() {
     onUserMove={() => { if (following) { stopFollowing(); setLocating("Stopped following: the map was moved."); } }}
     onCreate={onCreate}
     onEdit={onEdit}
-    onSelect={(id) => { if (id) { setSelectedId(id); setPicked(null); } }}
+    onSelect={(id) => { setSelectedId(id); setPicked(null); setPickedAccuracy(undefined); }}
     onView={(v) => { viewReported.current = true; setView(v); }}
     commands={mapCommands}
   /> : <div className="map mm-map map-loading">Loading map…</div>;
@@ -750,6 +751,7 @@ export function MapMode() {
             <div className="mm-body">
               {panelOpen && (
                 <div className="mm-side">
+                  <PanelResizer edge="side" label="Resize the list panel" />
                   <div className="mm-search">{findBox}</div>
                   <div className="mm-panel-scroll">{loaded && featuresSection}{loaded && exportSection}</div>
                 </div>
@@ -798,6 +800,7 @@ export function MapMode() {
               </div>
               {panelOpen && (
                 <aside id="mm-details" className="mm-inspect" aria-label="Details">
+                  <PanelResizer edge="props" label="Resize the details panel" />
                   <div className="mm-panel-scroll">
                     {loaded && pointSection}
                     <section className="mm-crs" aria-label="Coordinate system">

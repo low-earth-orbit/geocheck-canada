@@ -4,12 +4,15 @@
 // - the ellipsoid route is the primary computation for true azimuths and ground distances: the start
 //   point is inverse-projected, GeographicLib solves the geodesic, the end is projected again;
 // - the textbook chain (elevation factor, line scale factor, convergence, t − T) runs as well, and the
-//   two must agree within 0.5 mm + 0.1 ppm. A bigger difference is a bug, and the page says so.
+//   two must agree within 0.5 mm + 0.1 ppm. Inside a projection's usual area a bigger difference is a bug, and
+//   the page says so. Outside it the closed forms for t − T stop holding (the stereographic one first: about
+//   1 mm on a 3 km line some 10° from its origin), so there the page says that instead: the results still come
+//   from the ellipsoid route, which holds anywhere.
 //
 // Signs: convergence γ is positive when grid north is east of true north (as in scale.ts), so the
 // projected geodesic's grid direction is T = azimuth − γ, and the chord's grid bearing is t = T + (t − T).
 import { Geodesic } from "geographiclib-geodesic";
-import { forward, inverse, type Crs } from "@/lib/geo/crs";
+import { forward, inArea, inverse, type Crs } from "@/lib/geo/crs";
 import { GRS80, pointFactors, radii } from "@/lib/geo/scale";
 import { diff180, norm360 } from "./angles";
 
@@ -148,8 +151,11 @@ export type Reduction = {
   ellipsoidal: number;
   grid: number;
   ground?: { distance: number; hMean: number; Ralpha: number; ef: number; csf: number };
-  /** Textbook chain against the ellipsoid route. */
-  check: { mm: number; limitMm: number; sec: number; ok: boolean };
+  /**
+   * Textbook chain against the ellipsoid route. `outside`: an end of the line is outside the projection's usual
+   * area, where the textbook formulas are no longer exact enough, so a failed check there is not a bug.
+   */
+  check: { mm: number; limitMm: number; sec: number; ok: boolean; outside: boolean };
 };
 
 export type InverseResult = { grid: number; bearing: number; dE: number; dN: number; red?: Reduction };
@@ -175,7 +181,7 @@ export function inverseLine(crs: Crs | undefined, a: Station, b: Station): Inver
   const red: Reduction = {
     ll1: p1.ll, ll2, gamma1: p1.convergence, scale, tT, az, backAz,
     T: norm360(az - p1.convergence), t: bearing, ellipsoidal, grid,
-    check: { mm, limitMm: limitMm(grid), sec, ok: mm <= limitMm(grid) },
+    check: { mm, limitMm: limitMm(grid), sec, ok: mm <= limitMm(grid), outside: !inArea(crs, p1.ll) || !inArea(crs, ll2) },
   };
   if (a.h !== undefined && b.h !== undefined) red.ground = groundOf(red, a.h, b.h);
   return { grid, bearing, dE, dN, red };
@@ -253,7 +259,7 @@ export function solveLeg(crs: Crs | undefined, from: Station, dir: DirIn, dist: 
   const red = inv.red!;
   const mm = Math.hypot(chain[0] - end[0], chain[1] - end[1]) * 1000;
   const chainBearing = norm360(Math.atan2(chain[0] - from.en[0], chain[1] - from.en[1]) / RAD);
-  red.check = { mm, limitMm: limitMm(inv.grid), sec: diff180(chainBearing, inv.bearing) * 3600, ok: mm <= limitMm(inv.grid) };
+  red.check = { ...red.check, mm, limitMm: limitMm(inv.grid), sec: diff180(chainBearing, inv.bearing) * 3600, ok: mm <= limitMm(inv.grid) };
   if (dist.kind === "ground") red.ground = groundOf(red, from.h!, h2!);
   return { en: end, route: "ellipsoid", red, passes };
 }

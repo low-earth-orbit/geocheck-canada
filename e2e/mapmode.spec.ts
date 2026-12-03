@@ -69,6 +69,12 @@ async function mapPoint(page: Page, dx = 0, dy = 0): Promise<[number, number]> {
   return [c.x + c.width / 2 + dx, c.y + c.height / 2 + dy];
 }
 
+/** Select only selects: a point is read from the right-click menu. */
+async function readPoint(page: Page, dx = 0, dy = 0) {
+  await page.mouse.click(...(await mapPoint(page, dx, dy)), { button: "right" });
+  await page.getByRole("menu", { name: "Map" }).getByRole("menuitem", { name: "Read this point" }).click();
+}
+
 test("Outlines only keeps map picks and saved pins local across reloads", async ({ page }) => {
   const seen = await mockNrcan(page);
   await page.goto(`/map/#v=${FREDERICTON.join(",")},15`);
@@ -76,7 +82,7 @@ test("Outlines only keeps map picks and saved pins local across reloads", async 
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Outlines only (no requests)").check();
   await page.keyboard.press("Escape");
-  await page.mouse.click(...(await mapPoint(page)));
+  await readPoint(page);
   await expect(page.getByText(/terrain lookups are off in Outlines only/)).toBeVisible();
   await page.getByRole("button", { name: "Pin this point" }).click();
   expect(seen.dem).toBe(0);
@@ -95,7 +101,10 @@ test("map mode reads a clicked point, pins it and exports a file the checker rea
   const seen = await mockNrcan(page);
   await page.goto(`/map/#v=${FREDERICTON.join(",")},15`);
   await mapReady(page);
+  // A left click on empty map reads nothing: Select only selects.
   await page.mouse.click(...(await mapPoint(page)));
+  await expect(page.getByRole("region", { name: "Point" }).getByRole("heading", { name: "Picked point" })).toHaveCount(0);
+  await readPoint(page);
 
   const point = page.getByRole("region", { name: "Point" });
   await expect(point.getByText("UTM zone 19N, NAD83(CSRS)")).toBeVisible();
@@ -200,9 +209,10 @@ test("Select drags a corner; the right-click menu adds and removes corners and d
   const corners = async () => JSON.parse((await page.evaluate(() => localStorage.getItem("geo.map.features.v1"))) ?? "[]")[0]?.coords as [number, number][] | undefined;
 
   await page.getByRole("button", { name: "Select", exact: true }).click();
-  // A click inside the area reads the point there; the area itself is not selected or moved.
+  // A click inside the area lets go of the selection and reads nothing; the area itself is not selected or moved.
   await page.mouse.click(...(await mapPoint(page, -20, -60)));
-  await expect(page.getByRole("region", { name: "Point" }).getByRole("heading", { name: "Picked point" })).toBeVisible();
+  await expect(page.locator(".mm-item.mm-selected")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Point" }).getByRole("heading", { name: "Picked point" })).toHaveCount(0);
   const before = (await corners())!;
 
   // Press a corner and drag it: only that corner moves.
@@ -366,11 +376,11 @@ test("Delete takes back the last corner or pin while drawing; a selected line is
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("tap reads a point in the bottom sheet; press and hold drops a pin", async ({ page }) => {
+  test("a tap only selects; press and hold drops a pin and shows it in the bottom sheet", async ({ page }) => {
     const seen = await mockNrcan(page);
     await page.goto(`/map/#v=${FREDERICTON.join(",")},15`);
     await mapReady(page);
-    await expect(page.getByText("Tap the map to read a point, or a pin, line or area to select it. Drag a pin or a corner to move it. Press and hold to drop a pin.")).toBeVisible();
+    await expect(page.getByText("Tap a pin, line or area to select it. Drag a pin or a corner to move it. Press and hold to drop a pin.")).toBeVisible();
     // The settings fold away on a phone.
     await expect(page.getByLabel("Coordinates in")).toBeHidden();
     await page.getByRole("button", { name: "Settings" }).tap();
@@ -380,8 +390,7 @@ test.describe("on a phone", () => {
     const [x, y] = await mapPoint(page, 0, -60); // inside the map strip between the toolbar and the sheet
     await page.touchscreen.tap(x, y);
     const sheet = page.getByRole("complementary", { name: "Details" });
-    await expect(sheet.getByRole("heading", { name: "Picked point" })).toBeVisible();
-    await expect(sheet.getByText("UTM zone 19N, NAD83(CSRS)")).toBeVisible();
+    await expect(sheet.getByRole("heading", { name: "Picked point" })).toHaveCount(0);
 
     // Press and hold, through the browser's own touch events.
     const cdp = await page.context().newCDPSession(page);
@@ -389,6 +398,7 @@ test.describe("on a phone", () => {
     await page.waitForTimeout(800);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect(sheet.getByRole("heading", { name: "Pin P1" })).toBeVisible();
+    await expect(sheet.getByText("UTM zone 19N, NAD83(CSRS)")).toBeVisible();
 
     // The handle steps peek, half, full.
     await sheet.getByRole("button", { name: /^More/ }).tap();

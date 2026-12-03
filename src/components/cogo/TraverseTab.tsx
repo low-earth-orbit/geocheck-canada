@@ -132,7 +132,7 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
   const lin = r.linear, ang = r.angular;
   // K√n written as math, so the root's bar covers n (a bare "√4" reads as plain text).
   const toleranceText = ang && Number.isFinite(ang.toleranceSec)
-    ? <>allowed ±{ang.toleranceSec.toFixed(1)}″ (<AngularTolerance k={spec.tolerance} n={ang.count} />)</>
+    ? <>allowed ±{ang.toleranceSec.toFixed(1)}″ <AngularTolerance k={spec.tolerance} n={ang.count} brackets /></>
     : "no tolerance set";
   const kC = TO_M[label.coordUnits];
   const cu = UNIT_SHORT[label.coordUnits];
@@ -310,7 +310,7 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
               "closeAngle",
               (() => { const k = kindOf(active.at(-1) ?? spec.legs[0]).dir; const p = parseDir(spec.closeAngle, k, label); return spec.closeAngle.trim() && p.ok ? `= ${echoDir(p, k)}` : "Optional: without it there is no angular check."; })(),
             )}
-            {textField("tv-tol", "Allowed misclosure K (seconds)", spec.tolerance, (v) => set({ tolerance: v }), "tolerance", <>Allowed: <AngularTolerance /> for <V v="n" /> angles. Your standard: no provincial value is assumed.</>, "decimal")}
+            {textField("tv-tol", "Allowed misclosure K (seconds)", spec.tolerance, (v) => set({ tolerance: v }), "tolerance", <>The angles may close within <AngularTolerance /> seconds for <V v="n" /> angles. Take <V v="K" /> from your standard: no provincial value is assumed.</>, "decimal")}
           </div>
           {spec.kind === "loop" ? (
             <p className="note">Turned to {spec.orient === "backsight" ? `the backsight, ${spec.backsight || "not chosen yet"}` : `the first new point, ${names[0]}`}.</p>

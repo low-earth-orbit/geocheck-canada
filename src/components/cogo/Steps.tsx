@@ -93,7 +93,9 @@ export function ReductionSteps({ red, crs, unit, ends, noGround }: Props) {
         <p>
           {red.check.ok
             ? `The textbook chain and the ellipsoid route agree to ${red.check.mm.toFixed(2)} mm (limit ${red.check.limitMm.toFixed(2)} mm: 0.5 mm + 0.1 ppm); directions differ by ${Math.abs(red.check.sec).toFixed(3)}″.`
-            : `The textbook chain and the ellipsoid route differ by ${red.check.mm.toFixed(2)} mm, more than the ${red.check.limitMm.toFixed(2)} mm they should. This is a bug in this page: please report it.`}
+            : `The textbook chain and the ellipsoid route differ by ${red.check.mm.toFixed(2)} mm, more than the ${red.check.limitMm.toFixed(2)} mm they should. ${red.check.outside
+              ? "The line is outside the projection's usual area, where the textbook arc-to-chord formula (t − T) no longer holds: check the projection and the coordinate units in the label. The results come from the ellipsoid route, which doesn't use that formula."
+              : "This is a bug in this page: please report it."}`}
         </p>
         <p className="note">Combined factor (line scale × elevation): {g ? factor(g.csf) : "needs heights"}. Ellipsoidal distance {m3(red.ellipsoidal)}{unit !== "m" ? `, ${len(red.ellipsoidal, unit)}` : ""}.</p>
       </li>

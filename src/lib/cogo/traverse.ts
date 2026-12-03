@@ -274,10 +274,20 @@ function runTraverse({ job, pts, geoid, geoidState }: Ctx, angleCorrSec: number)
   }
   if (t.kind === "loop") res.area = areaOf({ job, pts, crs, geoid }, res, false);
   if (crs && res.legs.some((l) => l.route === "ellipsoid")) {
-    const worst = Math.max(...res.legs.map((l) => (l.red && !l.red.check.ok ? l.red.check.mm : 0)));
-    if (worst > 0) notes.push(`The textbook chain and the ellipsoid route differ by ${worst.toFixed(2)} mm on one leg, more than they should. This is a bug in this page: please report it.`);
+    const bad = res.legs.filter((l) => l.red && !l.red.check.ok);
+    if (bad.length) notes.push(crossCheckNote(bad, crs.name));
   }
   return res;
+}
+
+/** What a failed cross-check means: a formula used outside its projection's area, or a bug in this page. */
+function crossCheckNote(bad: LegCalc[], crsName: string): string {
+  const worst = bad.reduce((w, l) => (l.red!.check.mm > w.red!.check.mm ? l : w));
+  const which = bad.length === 1 ? `on the leg ${worst.from} to ${worst.to}` : `on ${bad.length} legs (most on ${worst.from} to ${worst.to})`;
+  const head = `The textbook chain and the ellipsoid route differ by up to ${worst.red!.check.mm.toFixed(2)} mm ${which}, more than the ${worst.red!.check.limitMm.toFixed(2)} mm they should.`;
+  if (bad.every((l) => l.red!.check.outside))
+    return `${head} ${bad.length === 1 ? "That leg is" : "Those legs are"} outside the usual area of ${crsName}, where the textbook arc-to-chord formula (t − T) no longer holds: check the projection and the coordinate units in the label. The coordinates come from the ellipsoid route, which doesn't use that formula.`;
+  return `${head} This is a bug in this page: please report it.`;
 }
 
 const bearingOf = (a: EN, b: EN) => norm360(Math.atan2(b[0] - a[0], b[1] - a[1]) / toRad);

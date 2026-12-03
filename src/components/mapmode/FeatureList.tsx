@@ -62,7 +62,7 @@ export function FeatureList({ features, crs, selectedId, checked, hAt, onSelect,
           <li key={f.id} className={`mm-item${f.id === selectedId ? " mm-selected" : ""}`}>
             <div className="mm-item-head">
               <input type="checkbox" aria-label={`Include ${f.name} in export`} checked={checked.has(f.id)} onChange={(e) => onCheck(f.id, e.target.checked)} />
-              <span className="grow">
+              <span className="grow" title={f.code ? `${f.name} ${f.code}` : f.name}>
                 <span className="mm-kind">{KIND[f.kind]}</span>
                 <span className="mm-item-name">{f.name}</span>
                 {f.code && <span className="mm-item-code">{f.code}</span>}
@@ -78,11 +78,11 @@ export function FeatureList({ features, crs, selectedId, checked, hAt, onSelect,
                   ]}
                 />
               ) : (
-                <>
+                <span className="mm-acts">
                   <button className="link" onClick={show}>Show</button>
                   <button className="link" aria-expanded={renaming === f.id} aria-label={`Rename ${f.name}`} onClick={() => setRenaming(renaming === f.id ? null : f.id)}>Rename</button>
                   <button className="link danger" aria-label={`Delete ${f.name}`} onClick={() => onDelete(f.id)}>Delete</button>
-                </>
+                </span>
               )}
             </div>
             {renaming === f.id && <RenameForm f={f} onRename={onRename} onDone={() => setRenaming(null)} />}

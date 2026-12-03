@@ -93,14 +93,19 @@ export function ArcToChordFormula({ kind }: { kind: ArcToChord["kind"] }) {
   );
 }
 
-/** K″ × √n, or with the numbers filled in. */
-export function AngularTolerance({ k, n }: { k?: string; n?: number }) {
-  const label = k === undefined ? "K seconds times the square root of n" : `${k} seconds times the square root of ${n}`;
+/** K√n, or with the numbers filled in as 10″ × √4, in brackets when `brackets`. The brackets go inside the
+ * formula so a closing one sits against the root (see the msqrt rule in globals.css). */
+export function AngularTolerance({ k, n, brackets }: { k?: string; n?: number; brackets?: boolean }) {
+  const label = k === undefined ? "K times the square root of n" : `${k} seconds times the square root of ${n}`;
   return (
     <math aria-label={label}>
-      {k === undefined ? <mi>K</mi> : <mn>{k}</mn>}<mo>″</mo>
-      <mo>×</mo>
-      <msqrt>{n === undefined ? <mi>n</mi> : <mn>{n}</mn>}</msqrt>
+      {brackets && <mo>(</mo>}
+      {k === undefined ? (
+        <><mi>K</mi><msqrt><mi>n</mi></msqrt></>
+      ) : (
+        <><mn>{k}</mn><mo lspace="0" rspace="0">″</mo><mo>×</mo><msqrt><mn>{n}</mn></msqrt></>
+      )}
+      {brackets && <mo>)</mo>}
     </math>
   );
 }
