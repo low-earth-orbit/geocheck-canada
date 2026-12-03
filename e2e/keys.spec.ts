@@ -68,7 +68,7 @@ test("the checker's shortcuts are the familiar ones: listed with ?, quiet while 
 
 test("Learn steps with the arrow keys; in map mode / goes to search and Esc leaves a drawing tool", async ({ page }) => {
   await quiet(page);
-  await page.goto("/");
+  await page.goto("/learn/");
   await expect(page.locator("h2:visible")).toHaveCount(1);
   await page.locator("h1").click(); // the page is live and the focus is on no control
   await page.keyboard.press("ArrowRight");
@@ -145,6 +145,15 @@ test("map mode opens on Canada; a right-click drops a pin, which can be dragged,
   await page.mouse.move(...at);
   await page.mouse.down();
   await page.mouse.move(at[0] + 40, at[1] + 30, { steps: 6 });
+  await page.keyboard.press("Escape");
+  await page.mouse.move(at[0] + 80, at[1] + 60);
+  await page.mouse.up();
+  expect(await pin()).toEqual(before);
+  await expect(page.locator(".mm-item.mm-selected")).toHaveCount(1);
+
+  // The next drag starts normally and commits on release.
+  await page.mouse.move(...at);
+  await page.mouse.down();
   await page.mouse.move(at[0] + 120, at[1] + 90, { steps: 6 });
   await page.mouse.up();
   await expect.poll(async () => (await pin())[0]).toBeGreaterThan(before[0] + 1); // east by some degrees at this zoom

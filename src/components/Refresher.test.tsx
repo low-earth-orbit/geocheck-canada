@@ -26,6 +26,16 @@ describe("Refresher", () => {
     expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
   });
 
+  it("moving the offset slider switches the frame to the NAD83 origin", async () => {
+    location.hash = "#frame";
+    render(<Refresher />);
+    const slider = await screen.findByLabelText("Size of NAD83 offset (exaggerated)");
+    expect(screen.getByRole("button", { name: "Centre of mass" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(slider, { target: { value: "90" } });
+    expect(screen.getByRole("button", { name: "NAD83 origin" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/exaggerated\)$/, { selector: "b" })).toBeTruthy();
+  });
+
   it("opens the step named in the URL hash", async () => {
     location.hash = "#height";
     render(<Refresher />);

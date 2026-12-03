@@ -70,6 +70,14 @@ describe("R09 and R10 heights", () => {
     const a = withLabel(sample("complete"), { heightRef: "" });
     expect(rules(a)).toEqual(["R10"]);
   });
+  it.each(["Ellipsoidal height,Orthometric height", "Orthometric height,Ellipsoidal height"])("requires an orthometric datum for %s", (headers) => {
+    const a = analyze(`Point,Lat,Lon,${headers}\n1,45.96,-66.65,20,40`);
+    const column = a.columns.find((c) => c.kind === "height-orthometric")!.index;
+    expect(a.label.heightRef.source).toBe("missing");
+    expect(finding(a, "R10")?.column).toBe(column);
+    expect(finding(withLabel(a, { heightRef: "CGVD28" }), "R10")).toBeUndefined();
+    expect(finding(withLabel(a, { heightRef: "ellipsoidal" }), "R09")?.column).toBe(column);
+  });
   it("R10: flags a file that mentions both datums", () => {
     const a = analyze("# heights CGVD28, some re-observed in CGVD2013\nPoint,Lat,Lon,Orth Ht\n1,45.96,-66.65,20.1");
     expect(finding(a, "R10")!.message).toContain("both CGVD2013 and CGVD28");
@@ -107,6 +115,12 @@ describe("R14 precision", () => {
     const a = analyze("# NAD83(CSRS) v8 epoch 2010.0\nPoint,Lat,Lon\n1,45.9581,-66.6512\n2,45.9585,-66.6506");
     expect(finding(a, "R14")!.message).toContain("about 10 m");
   });
+  it("reports the scale of whole degrees and the declared unit of whole grid coordinates", () => {
+    const geo = analyze("Point,Lat,Lon\nA,46,-66");
+    expect(finding(geo, "R14")!.message).toContain("about 100 km in latitude");
+    const grid = analyze("# Units: US survey feet\nPoint,Northing,Easting\nA,15000000,2000000");
+    expect(finding(grid, "R14")!.message).toContain("whole feet");
+  });
   it("does not blame exporters that drop trailing zeros", () => {
     const rows = Array.from({ length: 20 }, (_, i) => `${i},${(5090000.123 + i * 1.111).toFixed(3).replace(/0+$/, "")},${(681000.457 + i * 2.222).toFixed(3).replace(/0+$/, "")}`);
     rows.push("99,5090100.1,681100.2");
@@ -136,6 +150,10 @@ describe("R13 geoid", () => {
   it("passes heights that fit CGG2013a and flags the two that don't", () => {
     expect(rules(fixed)).toEqual([]);
     expect(finding(base, "R13")!.rows).toEqual([2, 7]);
+  });
+  it("finds the same two discrepancies when the heights are in feet", () => {
+    const inFeet = edit((c) => [c[0], c[1], c[2], String(+c[3] / 0.3048), String(+c[4] / 0.3048), c[5]]);
+    expect(finding(withLabel(inFeet, { units: "ft" }), "R13")?.rows).toEqual([2, 7]);
   });
   it("flags a systematic offset, as from CGVD28 heights", () => {
     const off = { ...fixed, dataset: { ...fixed.dataset, rows: fixed.dataset.rows.map((c) => [c[0], c[1], c[2], c[3], (+c[4] + 0.5).toFixed(3), c[5]]) } };

@@ -8,7 +8,7 @@ export function r09(input: CheckInput): Finding[] {
   if (hc === undefined) return [];
   const kind = input.columns.find((c) => c.index === hc)!.kind;
   const ref = input.label.heightRef;
-  const base = { rule: "R09", severity: "warning" as const, column: hc, learn: "/#height" };
+  const base = { rule: "R09", severity: "warning" as const, column: hc, learn: "/learn/#height" };
   if (kind === "height-unknown" && !isGiven(ref))
     return [{
       ...base,
@@ -23,9 +23,10 @@ export function r09(input: CheckInput): Finding[] {
       message: `The column header says ellipsoidal height, but the label says ${ref.value}, which is an orthometric datum.`,
       suggestion: "Check which is right. If the heights came straight from GNSS, they are probably ellipsoidal.",
     }];
-  if (kind === "height-orthometric" && ref.value === "ellipsoidal")
+  if (hasH && ref.value === "ellipsoidal")
     return [{
       ...base,
+      column: input.columns.find((c) => c.kind === "height-orthometric")!.index,
       message: "The column header says orthometric height, but the label says ellipsoidal.",
       suggestion: "Check which is right. Orthometric heights need a vertical datum, such as CGVD2013.",
     }];

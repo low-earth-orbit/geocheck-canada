@@ -3,6 +3,7 @@
 // zones (every UTM zone has an easting of 681 234 m), so candidates are listed nearest to where
 // the map is looking, with any projection named in the text first.
 import { extractLabel } from "@/lib/checker/label";
+import { detectDelimiter, splitLine, toNumber } from "@/lib/checker/parse";
 import { toAngle } from "@/lib/checker/angles";
 import { CRS_LIST, getCrs, inArea, inCanadaBox, inverse, type Crs } from "@/lib/geo/crs";
 
@@ -22,14 +23,15 @@ const GEO = getCrs("geographic")!;
 export function pairs(text: string): [number, number][] {
   const t = text.trim();
   const out: [number, number][] = [];
-  const parts = t.split(/[,;\t|]+/).map((s) => s.trim()).filter(Boolean);
+  const delimiter = /[;|\t]/.test(t) ? detectDelimiter([t]) : ",";
+  const parts = splitLine(t, delimiter);
   const vals = parts.map((p) => toAngle(p));
   // A line from a file: neighbouring values, big ones first (northing and easting beat ids and heights).
   for (let i = 0; i + 1 < vals.length; i++) {
     const a = vals[i], b = vals[i + 1];
     if (a !== undefined && b !== undefined) out.push([a, b]);
   }
-  if (parts.length <= 1) {
+  if (parts.length <= 1 || delimiter === " ") {
     const words = t.split(/\s+/);
     for (let k = 1; k < words.length; k++) {
       const a = toAngle(words.slice(0, k).join(" ")), b = toAngle(words.slice(k).join(" "));
@@ -41,8 +43,9 @@ export function pairs(text: string): [number, number][] {
 
 /** Explicit "E 681234.5 N 5091234.1" (either order). */
 function labelled(text: string): [number, number] | undefined {
-  const e = text.match(/\bE(?:asting)?\s*[:=]?\s*(-?\d{4,}(?:\.\d+)?)/i), n = text.match(/\bN(?:orthing)?\s*[:=]?\s*(-?\d{4,}(?:\.\d+)?)/i);
-  return e && n ? [Number(e[1]), Number(n[1])] : undefined;
+  const e = text.match(/\bE(?:asting)?\s*[:=]?\s*(-?\d{4,}(?:[.,]\d+)?)/i), n = text.match(/\bN(?:orthing)?\s*[:=]?\s*(-?\d{4,}(?:[.,]\d+)?)/i);
+  const east = toNumber(e?.[1]), north = toNumber(n?.[1]);
+  return east !== undefined && north !== undefined ? [east, north] : undefined;
 }
 
 const dist = (a: [number, number], b: [number, number]) =>
@@ -50,7 +53,7 @@ const dist = (a: [number, number], b: [number, number]) =>
 
 /** Where the pasted text could be, best first. `near` is the map centre [lon, lat]. */
 export function gotoCandidates(text: string, near?: [number, number], max = 8): Candidate[] {
-  const hintId = extractLabel({ delimiter: ",", headers: null, rows: [], comments: [text], lines: [] }, []).projection.value;
+  const hintId = extractLabel({ headers: null, comments: [text], commentLines: [1] }, []).projection.value;
   const hint = getCrs(hintId);
   const out: Candidate[] = [];
   const add = (c: Candidate) => {

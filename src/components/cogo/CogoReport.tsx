@@ -10,6 +10,7 @@ import type { Crs } from "@/lib/geo/crs";
 import { heightText } from "./CogoLabelForm";
 import type { NamedPoint } from "./InverseTab";
 import { signed } from "./fmt";
+import { ElevationFactor } from "./Formulas";
 
 type Props = { job: Job; crs?: Crs; points: OutPoint[]; result: TraverseResult; named: NamedPoint[] };
 
@@ -105,7 +106,7 @@ export function CogoReport({ job, crs, points, result: r, named }: Props) {
           </table>
         </>
       )}
-      <p className="note">Reductions: ground × elevation factor R<sub>α</sub>/(R<sub>α</sub>+h) = ellipsoidal; × line scale factor = grid. Computed with PROJ-equivalent projections (proj4) and GeographicLib, cross-checked against the textbook chain.</p>
+      <p className="note">Reductions: ground × elevation factor <ElevationFactor /> = ellipsoidal; × line scale factor = grid. Computed with PROJ-equivalent projections (proj4) and GeographicLib, cross-checked against the textbook chain.</p>
     </article>
   );
 }

@@ -3,7 +3,8 @@ import { findColumn, heightColumn, isGeographic, readCell } from "./columns";
 import { toNumber } from "./parse";
 import type { ColumnGuess, Dataset, Label, Point } from "./types";
 
-export const UNIT_TO_M: Record<string, number> = { m: 1, ft: 0.3048, "US survey ft": 1200 / 3937 };
+// Unspecified feet use the international factor for a provisional plot.
+export const UNIT_TO_M: Record<string, number> = { m: 1, feet: 0.3048, ft: 0.3048, "US survey ft": 1200 / 3937 };
 
 /** Turn rows into positions using the column guesses and the declared label. */
 export function toPoints(d: Dataset, cols: ColumnGuess[], label: Label): Point[] {
@@ -18,7 +19,8 @@ export function toPoints(d: Dataset, cols: ColumnGuess[], label: Label): Point[]
     const p: Point = { row, id: idc !== undefined ? r[idc] : String(row + 1), code: codec !== undefined ? r[codec] : undefined };
     const x = readCell(cols, xc, r);
     const y = readCell(cols, yc, r);
-    p.h = hc !== undefined ? toNumber(r[hc]) : undefined;
+    const height = hc !== undefined ? toNumber(r[hc]) : undefined;
+    if (height !== undefined) p.h = height * k;
     if (x === undefined || y === undefined) return p;
     if (geo) {
       p.x = x; p.y = y;

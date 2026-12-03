@@ -27,15 +27,20 @@ export function FindBox({ center, onGo }: Props) {
   const box = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
+  const pending = useRef<AbortController | null>(null);
+  const close = () => { pending.current?.abort(); setOpen(false); };
+  useEffect(() => () => pending.current?.abort(), []);
+
   useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) close(); };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
 
   const go = () => {
     if (!text.trim()) return;
+    pending.current?.abort();
     const c = gotoCandidates(text, center);
     setCands(c);
     setPlaces(null);
@@ -47,24 +52,29 @@ export function FindBox({ center, onGo }: Props) {
   const search = async () => {
     const q = text.trim();
     if (!q) return;
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     setState("Searching…");
     setPlaces(null);
     try {
-      const res = await fetch(`${GEOLOCATOR}?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`${GEOLOCATOR}?q=${encodeURIComponent(q)}`, { signal: request.signal });
       if (!res.ok) throw new Error(`Geolocator: HTTP ${res.status}`);
       const list = (await res.json()) as { title: string; bbox?: BBox; geometry: { coordinates: LonLat } }[];
+      if (request.signal.aborted) return;
       const found = list.slice(0, 8).map((p) => ({ title: p.title, lonLat: p.geometry.coordinates, bbox: p.bbox }));
       setPlaces(found);
       setState(found.length ? "" : "NRCan found no places by that name.");
       if (found[0]) onGo(found[0].lonLat, found[0].bbox);
     } catch {
+      if (request.signal.aborted) return;
       setState("The place search didn't answer. Try again later.");
     }
   };
 
   const choose = (lonLat: LonLat, bbox?: BBox) => {
     onGo(lonLat, bbox);
-    setOpen(false);
+    close();
     input.current?.focus();
   };
 
@@ -78,7 +88,7 @@ export function FindBox({ center, onGo }: Props) {
       className="mm-find"
       role="search"
       onSubmit={(e) => { e.preventDefault(); go(); }}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); setOpen(false); input.current?.focus(); } }}
+      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); close(); input.current?.focus(); } }}
     >
       <label htmlFor="mm-find">Go to coordinates or a place</label>
       <div className="row">
@@ -90,7 +100,7 @@ export function FindBox({ center, onGo }: Props) {
           aria-describedby="mm-find-note"
           value={text}
           placeholder="681234.5 5091234.1, 45°57′49″N 66°38′35″W, or Fredericton"
-          onChange={(e) => { setText(e.target.value); setOpen(false); }}
+          onChange={(e) => { setText(e.target.value); close(); }}
         />
         <button type="submit">Go</button>
       </div>

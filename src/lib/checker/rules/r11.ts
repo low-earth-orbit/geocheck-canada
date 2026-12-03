@@ -1,4 +1,5 @@
 import { inverse } from "@/lib/geo/crs";
+import { UNITS } from "../label";
 import { UNIT_TO_M } from "../points";
 import { declaredProjected, FITS, insideShare, outsideRows, projectedValues, unitFactor } from "../readings";
 import type { CheckInput, Finding } from "../types";
@@ -11,10 +12,11 @@ export function r11(input: CheckInput): Finding[] {
   const k = unitFactor(input);
   if (insideShare(xy, crs, k) >= FITS) return [];
   const declared = input.label.units.value ?? "m";
-  const fits = Object.entries(UNIT_TO_M).filter(([u, f]) => u !== declared && insideShare(xy, crs, f) >= FITS);
+  const fits = UNITS.filter((u) => u !== declared && insideShare(xy, crs, UNIT_TO_M[u]) >= FITS);
   if (!fits.length) return [];
-  const [unit, f] = fits[0];
-  const feet = fits.every(([u]) => u.includes("ft"));
+  const feet = fits.every((u) => u !== "m");
+  const unit = feet ? "feet" : fits[0];
+  const f = UNIT_TO_M[unit];
   const as = feet ? "feet (international or US survey: they differ by 2 parts per million)" : unit;
   return [{
     rule: "R11",

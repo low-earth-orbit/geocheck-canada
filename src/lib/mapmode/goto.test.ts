@@ -21,6 +21,14 @@ describe("gotoCandidates", () => {
     expect(near(c[0])).toBe(true);
   });
 
+  it("reads decimal commas in geographic pairs and projected coordinate rows", () => {
+    expect(near(gotoCandidates("45,9636; -66,6431")[0])).toBe(true);
+    const e = E.toFixed(3).replace(".", ","), n = N.toFixed(3).replace(".", ",");
+    for (const text of [`101;${n};${e};12,3;IP`, `E ${e} N ${n}`]) {
+      expect(near(gotoCandidates(text, FRED)[0])).toBe(true);
+    }
+  });
+
   it("adds the minus sign to a west longitude, but ranks it after exact readings", () => {
     const c = gotoCandidates("45.9636 66.6431");
     expect(c[0].westAssumed).toBe(true);

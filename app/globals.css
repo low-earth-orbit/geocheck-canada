@@ -4,6 +4,8 @@
 :root{
   color-scheme:light dark;
   --head-h:44px;
+  /* One width for the side panels of the checker and the map, so switching between them moves nothing. */
+  --side-w:clamp(272px,22vw,320px);
   --page:light-dark(#f5f7fa,#11151b);
   --bg:light-dark(#ffffff,#1a1f27);
   --sub:light-dark(#f3f5f8,#151a21);
@@ -35,7 +37,8 @@
 *{box-sizing:border-box;min-width:0}
 /* Slim, quiet scrollbars in place of the system's wide ones. */
 *{scrollbar-width:thin;scrollbar-color:var(--field) transparent}
-body{margin:0;background:var(--page);color:var(--ink);font:12px/1.5 var(--font);overflow-x:clip;font-variant-numeric:tabular-nums}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:var(--page);color:var(--ink);font:12px/1.5 var(--font);overflow-x:clip;font-variant-numeric:tabular-nums}
+body>.band{width:100%}
 a{color:var(--blue)}a:hover{color:var(--blueH)}
 h1{font-size:20px;line-height:1.25;font-weight:700;margin:0 0 6px;text-wrap:balance}
 h2{font-size:14px;line-height:1.3;font-weight:600;margin:0 0 8px}
@@ -103,6 +106,8 @@ thead th{color:var(--mute);font-size:11px;font-weight:500;border-bottom:1px soli
 .sitebar-in{display:flex;align-items:center;gap:16px;height:100%;padding:0 max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px))}
 .sitebar .home{display:flex;gap:9px;align-items:center;flex:none;font-weight:700;font-size:13px;color:var(--ink);text-decoration:none}
 .sitebar .home svg{flex:none;color:var(--blue)}
+/* Two weights in the wordmark: the name in full ink, "Canada" lighter and grey. */
+.sitebar .home .home-sub{font-weight:500;color:var(--mute)}
 .logo-leaf{fill:light-dark(#d52b1e,#ff6b5f)}
 .sitenav{display:flex;gap:2px;align-items:center;overflow-x:auto;scrollbar-width:none}
 .sitenav a{flex:none;padding:5px 10px;border-radius:6px;color:var(--mute);text-decoration:none;font-weight:500}
@@ -119,6 +124,19 @@ thead th{color:var(--mute);font-size:11px;font-weight:500;border-bottom:1px soli
 .theme-seg button{display:grid;place-items:center;width:28px;height:24px;min-height:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--mute)}
 .theme-seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.2)}
 .theme-seg+.keys-btn{margin-left:0}
+/* About: a small panel under the header's ⓘ button, holding what the footer used to. */
+.about{position:relative;flex:none;margin-left:-10px}
+.about-btn{display:grid;place-items:center;width:30px;height:30px;min-height:0;padding:0;border:0;border-radius:6px;background:none;color:var(--mute)}
+.about-btn:hover{color:var(--ink);background:var(--sub)}
+.about-btn[aria-expanded=true]{color:var(--blueH);background:var(--blueT)}
+.about-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:min(280px,calc(100vw - 24px));display:grid;gap:8px;padding:14px 16px;background:var(--bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--pop)}
+.about-pop[hidden]{display:none}
+.about-pop p{margin:0}
+.about-title{font-weight:700;font-size:13px}
+.about-pop ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.about-pop li a{display:flex;align-items:center;justify-content:space-between;min-height:36px;border-bottom:1px solid var(--rule);font-weight:500;text-decoration:none}
+.about-pop li a span{color:var(--mute)}
+@media(hover:none) and (pointer:coarse){.about-btn{width:40px;height:40px}.about-pop li a{min-height:44px}}
 @media(max-width:720px){.keys-btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 
 /* Keyboard shortcuts window */
@@ -143,6 +161,10 @@ kbd{display:inline-block;min-width:26px;padding:2px 7px;border:1px solid var(--f
 .ctx button.danger{color:var(--red)}
 .ctx button.danger:hover,.ctx button.danger:focus-visible{background:var(--redT);color:var(--red)}
 .ctx hr{height:1px;margin:5px 6px;border:0;background:var(--rule)}
+.ctx button:disabled{background:none;color:var(--mute);opacity:1}
+@media(pointer:coarse){.ctx button{min-height:44px}}
+/* A row's own Delete link stays quiet beside its neighbours and turns red when pointed at. */
+button.link.danger:hover,button.link.danger:focus-visible{color:var(--red)}
 .toast{position:fixed;z-index:70;left:50%;bottom:22px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));margin:0;padding:9px 16px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:11px;font-weight:500;box-shadow:var(--pop);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toast:empty{display:none}
 
@@ -169,15 +191,29 @@ kbd{display:inline-block;min-width:26px;padding:2px 7px;border:1px solid var(--f
 .key{display:block;font-size:15px;line-height:1.35;margin:4px 0 14px;max-width:none;overflow-wrap:anywhere;font-weight:600}
 svg text{font-family:var(--font);font-size:11px;fill:var(--ink)}
 svg .m{fill:var(--mute)}
-footer{border-top:1px solid var(--border);font-size:11px;color:var(--mute);background:var(--bg)}
+/* Short steps leave room below: the main area takes it, and the sources line sits at the bottom of the window. */
+.learn{flex:1;display:flex;flex-direction:column}
+.learn-sources{margin:auto 0 0;padding-top:24px}
+/* Questions under a step: a tight list of one-line rows, each opening to a short answer. */
+.why{border-top:1px solid var(--rule)}
+.why:first-of-type{margin-top:14px}
+.why:last-of-type{border-bottom:1px solid var(--rule)}
+.why>summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:34px;display:flex;align-items:center;gap:8px;list-style:none}
+.why>summary::-webkit-details-marker{display:none}
+.why>summary::before{content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+.why[open]>summary::before{transform:rotate(45deg)}
+.why>:not(summary){margin:4px 0 0 14px}.why>:last-child{margin-bottom:10px}
+.why ul{padding-inline-start:18px}.why li+li{margin-top:6px}
+.sitebar{flex:none}
+body:has(>.mapmode){height:100dvh}
+@media(min-width:721px){body:has(>.ck){height:100dvh}}
 @media(max-width:760px){.step{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:12px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}}
 
 /* Checker: a panel docked on the left, the map filling the rest, the points table docked under the map. */
-.ck{position:relative;display:flex;height:calc(100dvh - var(--head-h));min-height:540px;background:var(--bg)}
+.ck{position:relative;display:flex;flex:1;min-height:540px;background:var(--bg)}
 .ck-side{flex:none;width:var(--panel-w);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--bg)}
-.ck{--panel-w:clamp(272px,22vw,320px)}
-.ck[data-empty]{--panel-w:clamp(330px,30vw,400px)}
+.ck{--panel-w:var(--side-w)}
 .ck-props{flex:none;width:var(--panel-w);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--bg)}
 .ck-h{margin:0;font-size:12px;font-weight:600}
 /* Between a phone and a wide window there is no room for three columns: the label panel sits under the findings. */
@@ -187,7 +223,10 @@ footer{border-top:1px solid var(--border);font-size:11px;color:var(--mute);backg
   .ck:not([data-empty]) .ck-props{grid-column:1;grid-row:2;border-left:0;border-right:1px solid var(--border);border-top:1px solid var(--border)}
 }
 .ck-top{flex:none;display:grid;gap:10px;padding:12px 14px 10px}
-.ck-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+/* Every side panel scrolls the same way, in the checker and on the map: the part under the panel's fixed top scrolls on
+   its own, stops at its ends instead of dragging the page with it, and keeps room for its scroll bar so nothing shifts
+   sideways when a list grows long enough to scroll. */
+.ck-scroll,.mm-panel-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .ck-foot{flex:none;display:grid;gap:2px;padding:12px 20px 12px;border-top:1px solid var(--border)}
 .ck-foot button.primary{min-height:44px;border-radius:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-foot button.link{min-height:34px}
@@ -215,12 +254,13 @@ footer{border-top:1px solid var(--border);font-size:11px;color:var(--mute);backg
 /* The open file */
 .ck-file{display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 8px 6px 12px;border-radius:10px;background:var(--sub)}
 .ck-file>svg{flex:none;color:var(--mute)}
-.ck-file .fname{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* File names carry label hints (zone, datum) at their end, so they wrap to a second line instead of losing it. */
+.ck-file .fname{flex:1;min-width:0;font-weight:500;overflow:hidden;word-break:break-all;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35}
 .ck-file button.link{flex:none;padding:6px}
 .ck-file form{display:flex;flex:1;gap:6px;align-items:center}
 .ck-file form input{flex:1;min-height:34px}
 .ck-file form button{min-height:34px;padding:4px 12px}
-.ck-filemore{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:-4px;font-size:11px}
+.ck-filemore{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;min-height:34px;margin-top:-4px;font-size:11px}
 .ck-filemore button.link{font-size:11px;min-height:30px}
 .ck-filemore select{min-height:30px;padding:2px 6px;border:0;background:transparent;color:var(--blue);font-weight:600;font-size:11px;cursor:pointer;max-width:13em}
 .ck-text{display:grid;gap:8px;padding:4px 20px 14px}
@@ -274,7 +314,12 @@ footer{border-top:1px solid var(--border);font-size:11px;color:var(--mute);backg
 /* Map controls: zoom and layers float at the top right, nothing else. */
 /* MapLibre's stylesheet makes its container position:relative, so this needs the extra weight. */
 .ck-mapbox>.map{position:absolute;inset:0;overflow:hidden;background:var(--sea)}
-.map-loading{display:grid;place-items:center;color:var(--mute)}
+.map-loading{display:grid;place-items:center;color:transparent;animation:map-wait .3s .6s forwards}
+@keyframes map-wait{to{color:var(--mute)}}
+/* A new map fades in once it has drawn (see revealWhenDrawn), instead of flashing an empty frame before its tiles. */
+.map .maplibregl-canvas{opacity:0;transition:opacity .2s ease-out}
+.map[data-ready] .maplibregl-canvas{opacity:1}
+@media(prefers-reduced-motion:reduce){.map .maplibregl-canvas{transition:none}.map-loading{animation:none;color:var(--mute)}}
 .mapctl{position:absolute;z-index:3;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:4px;border-radius:12px;background:var(--bg);box-shadow:var(--shadow)}
 .mapctl-grp{display:flex;gap:2px;background:var(--bg)}
 .mapctl-layers{padding-left:6px;border-left:1px solid var(--border)}
@@ -334,12 +379,17 @@ button.map-chip:hover{background:var(--sub)}
 .pt tr.f-error td:first-child{box-shadow:inset 3px 0 var(--red)}.pt tr.f-warning td:first-child{box-shadow:inset 3px 0 var(--amberDot)}.pt tr.f-info td:first-child{box-shadow:inset 3px 0 var(--mute)}
 .pt td button.link{font-weight:600}
 .pt td.pt-rules{color:var(--mute)}
+/* Each column is as wide as its content and the Findings column takes the rest, so a column that changes (a new
+   kind chosen, findings cleared) moves only the columns to its right, not every column in the table. A kind's
+   select has a floor wide enough for the usual kinds, so switching between them doesn't move anything. */
+.pt th{width:1%}.pt th:last-child{width:auto}
+.pt select{min-width:7.5em}
 .pts[data-hidden] .pts-wrap{display:none}
 .pts[data-hidden] .pts-grip{visibility:hidden}
 
 /* Phones: everything stacks; the panel first, then the map, then the points. */
 @media(max-width:720px){
-  .ck{flex-direction:column;height:auto;min-height:0}
+  .ck{flex:none;flex-direction:column;min-height:0}
   .ck-side,.ck-props{width:auto;border-right:0;border-left:0}
   .ck-props{border-top:1px solid var(--border)}
   .ck-scroll{overflow:visible}
@@ -350,23 +400,27 @@ button.map-chip:hover{background:var(--sub)}
   .pts-wrap{max-height:60vh}
   .pts-grip{display:none}
   .pts-head{padding-top:10px}
+  /* The download stays in reach on the long phone page: a bar fixed to the bottom of the screen. */
+  .ck-foot{position:fixed;z-index:15;left:0;right:0;bottom:0;display:flex;align-items:center;gap:4px 12px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg);box-shadow:0 -2px 12px #0000001f}
+  .ck-foot button.primary{flex:1;min-width:0}
+  .ck-footlinks{flex:none}
+  body:has(.ck-foot){padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 }
 
 /* Shared pieces of the label form, plots and what-if */
 .labelform{display:grid;gap:16px}
 .labelform>p.note{margin:0}.labelform h3{margin-top:0}.labelform fieldset>.note{margin:0 0 6px}
-.lf-follow .note{margin:6px 0 0}
 .lf-edit fieldset{padding:0;border:0;background:none}.lf-edit legend{padding:0;margin-bottom:2px;font-weight:600}
-.lf-follow{margin:2px 0 6px 28px;padding:10px 12px;border-left:3px solid var(--blue);background:var(--bg)}
-.lf-follow .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.lf-follow label{margin:0 0 4px}
-.lf-follow input{width:100%}
+.lf-edit .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lf-edit .pair input{width:100%}
 .lf-table th{width:96px;padding-left:0;color:var(--ink2);font-weight:500}
 .lf-table td{padding-right:0}
 .lf-table td:last-child{width:70px;text-align:right;padding:3px 0}
 .lf-table .src{display:block;font-size:11px;color:var(--mute)}
 .lf-table .missing{color:var(--mute)}
 .lf-table .needed{color:var(--red);font-weight:600}
+.lf-table .needed-later{color:var(--mute);font-weight:600}
+.lf-edit{animation:fade-in .12s ease-out}
 .lf-edit td{background:var(--sub);padding:10px 12px 12px!important;text-align:left!important}
 .lf-edit select{width:100%}
 .lf-edit label{margin:0 0 4px}
@@ -397,7 +451,7 @@ button.map-chip:hover{background:var(--sub)}
 .mm-float{background:var(--bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow)}
 /* Desktop: a workspace in three parts. The list down the left, the details of the point in hand down the right,
    and the map between them with its tools in one floating bar at the bottom. */
-.mapmode{--side:clamp(264px,21vw,300px)}
+.mapmode{--side:var(--side-w)}
 .mapmode:not(.mm-phone) .mm-viewport{display:flex;flex-direction:column}
 .mm-body{flex:1;min-height:0;display:flex}
 .mm-inspect{flex:none;width:var(--side);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--bg)}
@@ -457,6 +511,8 @@ button.map-chip:hover{background:var(--sub)}
 .mm-bar .mm-tools button{padding:4px 9px}
 .mm-right{display:flex;gap:10px;align-items:center;position:relative}
 .mm-settings-btn{display:inline-flex;gap:8px;align-items:center}
+.mm-tip-btn{display:inline-grid;place-items:center;width:32px;height:32px;min-height:0;padding:0}
+.mm-hint[hidden]{display:none}
 .mm-pop{position:absolute;right:0;top:100%;margin-top:6px;z-index:6;width:320px;background:var(--bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--pop);padding:12px 14px;display:grid;gap:10px}
 .mm-pop[hidden]{display:none}
 .mm-pop fieldset{background:transparent}
@@ -465,7 +521,6 @@ button.map-chip:hover{background:var(--sub)}
 .mm-side{flex:none;width:var(--side);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--bg)}
 .mm-panel{position:relative;display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow:hidden;background:var(--bg)}
 .mm-side .mm-panel{flex:1 1 0}
-.mm-panel-scroll{flex:1;min-height:0;overflow:auto}
 :is(.mm-panel,.mm-side,.mm-inspect) section{border-bottom:1px solid var(--rule)}
 :is(.mm-panel,.mm-side,.mm-inspect) section>h2{margin:0;padding:14px 16px 2px;font-size:13px}
 :is(.mm-panel,.mm-side,.mm-inspect) h3{margin:0;padding:12px 16px 2px;font-size:12px}
@@ -474,6 +529,8 @@ button.map-chip:hover{background:var(--sub)}
 .mm-kv th{width:7.5em;padding-left:0;color:var(--ink2);font-weight:500}
 .mm-kv td{padding-right:0}
 .mm-kv td small{font-size:11px;color:var(--mute);font-weight:400}
+/* The decimal degrees on a line of their own, rather than wrapping or not depending on the digits. */
+.mm-kv td small.mm-dec{display:block}
 .mm-h th{width:2em;padding-left:0}
 .mm-h td:nth-child(2){white-space:nowrap;font-weight:600}
 .mm-h td:last-child{font-size:11px;color:var(--mute);padding-right:0}
@@ -500,9 +557,6 @@ button.map-chip:hover{background:var(--sub)}
 .mm-seg{font-size:11px}
 .mm-seg th,.mm-seg td{padding:3px 6px;text-align:right;white-space:nowrap}.mm-seg th:first-child,.mm-seg td:first-child{text-align:left}
 .mm-menu{position:relative}
-.mm-menu ul{position:absolute;right:0;top:100%;z-index:3;list-style:none;margin:4px 0 0;padding:4px 0;min-width:150px;background:var(--bg);border:1px solid var(--border);border-radius:10px;box-shadow:var(--pop)}
-.mm-menu li button{width:100%;border:0;border-radius:0;background:none;text-align:left;min-height:44px}
-.mm-menu li button:hover{background:var(--blueT)}
 .mm-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
 .mm-typed .note{margin:6px 0 0}
 .pick-marker{pointer-events:none;width:18px;height:18px;border-radius:50%;border:3px solid #b42318;background:#fff8;box-shadow:0 0 0 2px #fff}
@@ -518,6 +572,7 @@ button.map-chip:hover{background:var(--sub)}
 .mm-phone .mm-bar{position:absolute;z-index:4;left:8px;right:8px;max-width:none;top:8px;padding:8px;gap:8px;align-items:center}
 .mm-phone .mm-find{order:0;flex:1 1 0;max-width:none;position:static}
 .mm-phone .mm-settings-btn{order:1;margin-left:0;min-height:44px}
+.mm-phone .mm-tip-btn{order:1;width:44px;height:44px}
 .mm-phone .mm-tools{order:2;flex:1 1 100%}
 .mm-phone .mm-tools button{flex:1;justify-content:center;padding:4px 8px;min-height:44px}
 .mm-phone .mm-hint{order:3;flex:1 1 100%;margin:0;padding:0 2px;font-size:11px}
@@ -534,18 +589,23 @@ button.map-chip:hover{background:var(--sub)}
 .mm-viewport[data-drag] .mm-sheet{transition:none}
 .mm-sheet .mm-handle{display:block;flex:none;width:100%;min-height:44px;border:0;border-bottom:1px solid var(--rule);border-radius:14px 14px 0 0;background:var(--bg);color:var(--blue);touch-action:none}
 .mm-sheet .mm-handle::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--field);margin:0 auto 6px}
-.mm-sheet .mm-panel-scroll{overscroll-behavior:contain}
 @media(max-height:520px){.mm-phone .mm-rstack{display:none}}
 @media(prefers-reduced-motion:reduce){.mm-sheet{transition:none}}
 
 /* Shared helpers */
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.field-error{display:block;margin-top:3px;font-size:11px;font-weight:600;color:var(--red)}
-.echo{display:block;margin-top:3px;font-size:11px;color:var(--mute)}
+/* The line under a field holds its echo or its error. It keeps one line's height while empty, so a message arriving
+   doesn't push the rest of the form down. */
+.field-error{display:block;margin-top:3px;min-height:1.4em;font-size:11px;line-height:1.4;font-weight:600;color:var(--red)}
+.echo{display:block;margin-top:3px;min-height:1.4em;font-size:11px;line-height:1.4;color:var(--mute)}
 .tag{display:inline-block;margin-left:6px;padding:0 7px;border-radius:6px;background:var(--bar);font-size:11px;font-weight:600;color:var(--ink2);vertical-align:1px;white-space:nowrap}
-/* Formulas are typeset (MathML): real fraction bars and root signs instead of slashes and brackets. */
-math{font-size:1.25em;math-style:normal;font-family:"STIX Two Math","Cambria Math","Latin Modern Math",math,serif}
-.calc math,.note math{vertical-align:middle;margin:0 2px}
+/* Formulas are typeset (MathML, drawn by the browser): real fraction bars and root signs. One font everywhere,
+   see app/layout.tsx. A formula with a fraction gets its own line (.calc); inline ones stay flat, so a sentence
+   keeps its line height. */
+math{font-family:var(--font-math),math;font-size:1.12em;math-style:normal}
+.calc math{vertical-align:middle;margin:0 2px}
+/* Noto Sans Math leaves blank space after a root's bar; without it "√5)" doesn't read as "√5 )". */
+math msqrt{margin-inline-end:-0.22em}
 .calc{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;margin:4px 0;overflow-wrap:anywhere}
 .kv .src{display:block;font-size:11px;color:var(--mute)}
 .kv .missing{color:var(--mute)}
@@ -562,8 +622,6 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--red)}
 .tabpanel{margin-top:10px;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:16px}
 .tabpanel[hidden]{display:none}
 .tabpanel h2{font-size:13px}
-.workspace{display:grid;grid-template-columns:minmax(320px,1fr) minmax(0,2fr);gap:16px;align-items:start}
-@media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:720px){.tabs [role=tab]{padding:6px 10px;font-size:12px}}
 
 /* Plot (checker local grid and COGO) */
@@ -580,12 +638,20 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--red)}
 /* COGO */
 .cogo{display:grid;gap:16px}
 .cogo>.status,.cogo>.note{margin:0}
-.cogo-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;justify-content:space-between}
-.cogo-bar label{margin:0 0 4px}
+.cogo-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
 .cogo-dismiss{margin-left:auto;font-size:16px}
-.cogo-left{display:grid;gap:16px}
-.cogo .workspace{grid-template-columns:minmax(560px,1fr) minmax(0,1.4fr)}
-@media(max-width:1180px){.cogo .workspace{grid-template-columns:minmax(0,1fr)}}
+.cogo-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px}
+.cogo-head label{margin:0 0 4px}
+.cogo-jump{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px}
+.cogo-jump a{display:inline-block;padding:6px 10px;border-radius:6px;font-weight:600;text-underline-offset:3px}
+.cogo-jump a:hover{background:var(--blueT)}
+.cogo-workspace{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(305px,1fr);gap:16px;align-items:start}
+.cogo-reference{display:grid;gap:16px}
+.cogo-workspace :is(h2,.tabs){scroll-margin-top:12px}
+.cogo-points .btns{margin:10px 0 0}
+.cogo-points .cogo-tablewrap{max-height:26rem}
+.cogo-lf .lf-edit td{text-align:left}
+@media(max-width:900px){.cogo-workspace{grid-template-columns:minmax(0,1fr)}}
 .cogo-points .cogo-input-table input[type=text]{min-width:4.2em;padding-inline:7px}
 .cogo-points .cogo-input-table td:nth-child(2) input,.cogo-points .cogo-input-table td:nth-child(3) input{min-width:7.5em}
 /* Heights like 101.5 and codes like CONTROL stay readable beside the side-by-side traverse. */
@@ -600,8 +666,26 @@ button.cogo-del{font-size:16px;line-height:1;min-width:28px;min-height:34px;font
 .cogo-input-table th{padding:6px 4px}
 .cogo-input-table input[type=text]{width:100%;min-width:5.5em}
 .cogo-input-table td:last-child{width:1%;white-space:nowrap}
+/* Fixed columns, so a long message in one cell doesn't widen its column and shift the others. */
+@media(min-width:601px){
+  .cogo-input-table{table-layout:fixed;width:100%}
+  .cogo-legs th:first-child{width:3.5em}.cogo-legs th:last-child{width:6.5em}
+  .cogo-points .cogo-input-table th:nth-child(1){width:18%}
+  .cogo-points .cogo-input-table th:nth-child(2),.cogo-points .cogo-input-table th:nth-child(3){width:23%}
+  .cogo-points .cogo-input-table th:nth-child(4){width:15%}
+  /* The × button (28px) plus its cell padding; in px, since an em here is the 11px header font. */
+  .cogo-points .cogo-input-table th:last-child{width:36px}
+  .cogo-input-table input[type=text]{min-width:0}
+}
+/* Keep row actions inside the scrolling table, including on the last leg. */
+.mm-menu-float{top:0;left:0}
+/* The leg number and the Actions button line up with the middle of the inputs beside them, not their top. */
+@media(min-width:601px){.cogo-legs td:first-child{padding-top:11px}.cogo-legs .mm-menu>button{min-height:32px}}
+@media(min-width:601px) and (pointer:coarse){.cogo-legs td:first-child{padding-top:15px}.cogo-legs .mm-menu>button{min-height:40px}}
+.cogo-tablewrap+.btns{margin-top:12px}
 .cogo-legs td:first-child{width:3.5em;white-space:nowrap}
-.cogo-legs .tag{margin:2px 0 0;display:block;width:max-content}
+.cogo-legs .cogo-closing .tag{margin:2px 0 0;display:block;width:max-content}
+.cogo-legs .echo .tag,.cogo-legs .field-error .tag{margin:0 6px 0 0;padding:0 6px;font-size:10.5px;line-height:1.4;vertical-align:0}
 .cogo-curve{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin-top:6px}
 .cogo-curve label:not(.sr-only){margin:0;font-weight:400;font-size:11px}
 .cogo-curve input[type=text]{width:7em;min-width:0}
@@ -627,10 +711,11 @@ button.cogo-del{font-size:16px;line-height:1;min-width:28px;min-height:34px;font
 .cogo-steps h4{font-size:12px;margin:0 0 4px}
 .cogo-steps .note{margin:4px 0 0}
 .cogo-steps .bad-check{color:var(--red)}
-.cogo-plot{margin-top:16px}
 .cogo-plot .localplot figcaption{display:flex;flex-wrap:wrap;gap:4px 12px}
 .tabpanel>section>h2{margin-top:0}
 @media(max-width:600px){
+  .cogo-bar>.btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .cogo-bar>.btns button{height:100%}
   .stack.cogo-input-table td{padding-inline-start:7em}
   .stack.cogo-input-table td::before{width:6.5em;margin-inline-start:-7em;padding-top:9px}
   .stack.cogo-input-table td:last-child{width:auto}
@@ -638,6 +723,9 @@ button.cogo-del{font-size:16px;line-height:1;min-width:28px;min-height:34px;font
   .cogo-del .cogo-del-x{display:none}
   .cogo-del .cogo-del-t{display:inline}
   .cogo-legs td:first-child{width:auto}
+  /* Cells that hold text rather than a field line their label up with the text. */
+  .cogo-legs td:first-child::before,.cogo-legs td:has(>.cogo-closing)::before{padding-top:0}
+  .cogo-legs .cogo-closing{padding-top:0}
   .cogo-curve input[type=text]{flex:1 1 6em}
 }
 
@@ -646,7 +734,7 @@ button.cogo-del{font-size:16px;line-height:1;min-width:28px;min-height:34px;font
 @media print{
   .sitebar,footer,.no-print{display:none!important}
   .print-only{display:block}
-  body{background:#fff;color:#000;font-size:11pt}
+  body{display:block;min-height:0;background:#fff;color:#000;font-size:11pt}
   .cogo-report{padding:0;max-width:none}
   .cogo-report h1{font-size:18pt}.cogo-report h2{font-size:13pt;margin-top:14pt}
   .cogo-report table{font-size:9.5pt;page-break-inside:auto}
@@ -657,4 +745,18 @@ button.cogo-del{font-size:16px;line-height:1;min-width:28px;min-height:34px;font
   .cogo-report>:last-child{margin-bottom:0}
   .cogo-report h2{break-after:avoid}
   .cogo-report table.kv{break-inside:avoid}
+}
+
+/* Small motion: pop-ups fade in, a segmented control's highlight slides, and a tab's content fades in. None of it
+   for anyone who has asked their system for less motion. */
+@keyframes pop-in{from{opacity:0;translate:0 -3px}}
+@keyframes fade-in{from{opacity:0}}
+.about-pop,.mm-pop,.map-pop,.ctx{animation:pop-in .12s ease-out}
+.ck-view,.tabpanel,.step{animation:fade-in .12s ease-out}
+.segs[data-slide],.tabs[data-slide],.steps[data-slide]{position:relative;isolation:isolate}
+.segs[data-slide]::before,.tabs[data-slide]::before,.steps[data-slide]::before{content:"";position:absolute;z-index:-1;top:3px;bottom:3px;left:0;width:var(--slide-w);translate:var(--slide-x) 0;border-radius:8px;background:var(--bg);box-shadow:0 1px 2px rgb(0 0 0/.12);transition:translate .2s cubic-bezier(.2,.7,.2,1),width .2s cubic-bezier(.2,.7,.2,1)}
+.segs[data-slide] [role=tab][aria-selected=true],.tabs[data-slide] [role=tab][aria-selected=true],.steps[data-slide] button[aria-current=step]{background:transparent;box-shadow:none}
+@media(prefers-reduced-motion:reduce){
+  .about-pop,.mm-pop,.map-pop,.ctx,.ck-view,.tabpanel,.step,.lf-edit{animation:none}
+  .segs[data-slide]::before,.tabs[data-slide]::before,.steps[data-slide]::before{transition:none}
 }

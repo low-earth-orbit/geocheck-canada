@@ -9,6 +9,8 @@ import type { Topology } from "topojson-specification";
 import type { Finding, Point } from "@/lib/checker/types";
 import { boundsOf, fixCollections, pointsCollection, spanOf, widen, type PointProps } from "@/lib/mapdata/geojson";
 import { flatOutlines } from "@/lib/mapdata/outlines";
+import { revealWhenDrawn } from "@/lib/mapdata/reveal";
+import { foldCreditWhenNarrow } from "@/lib/mapdata/credit";
 import { CANADA_VIEW } from "@/lib/mapdata/canada";
 import { useShortcuts } from "@/components/Shortcuts";
 import { THEME_EVENT } from "@/components/ThemeButton";
@@ -56,13 +58,18 @@ function cssColor(name: string): string {
 }
 
 // The street map is light in both themes, so over it the points and lines keep the light theme's colours
-// (the light values of --mute, --red, --amberDot, --blue and --bg in globals.css).
-const OVER_TILES = { mute: "#5b6475", red: "#b42318", amber: "#c47f00", blue: "#2b63d9", page: "#ffffff" };
+// (the light values of --mute, --red, --amberDot, --blue, --bg and --ink in globals.css). A point with no findings
+// is a deep navy rather than the theme's blue, which is close to the street map's own blue parking and transit icons.
+const OVER_TILES = { mute: "#5b6475", red: "#b42318", amber: "#c47f00", blue: "#2b63d9", dot: "#14307a", page: "#ffffff", ink: "#1d2330" };
+
+/** Point IDs appear from this zoom, where a survey's points are far enough apart for their names to fit. */
+const LABEL_ZOOM = 15;
 
 function palette(overTiles: boolean) {
+  const blue = cssColor("--blue");
   const themed = {
     sea: cssColor("--sea"), land: cssColor("--land"), border: cssColor("--field"), mute: cssColor("--mute"),
-    red: cssColor("--red"), amber: cssColor("--amberDot"), blue: cssColor("--blue"), page: cssColor("--bg"),
+    red: cssColor("--red"), amber: cssColor("--amberDot"), blue, dot: blue, page: cssColor("--bg"), ink: cssColor("--ink"),
   };
   return overTiles ? { ...themed, ...OVER_TILES } : themed;
 }
@@ -79,8 +86,15 @@ function applyPalette(map: MLMap, overTiles: boolean) {
   map.setPaintProperty("halo", "circle-stroke-color", p.blue);
   map.setPaintProperty("points", "circle-stroke-color", p.page);
   map.setPaintProperty("points", "circle-color", [
-    "match", ["get", "severity"], "error", p.red, "warning", p.amber, "info", p.mute, p.blue,
+    "match", ["get", "severity"], "error", p.red, "warning", p.amber, "info", p.mute, p.dot,
   ]);
+  map.setPaintProperty("labels", "text-color", p.ink);
+  map.setPaintProperty("labels", "text-halo-color", p.page);
+}
+
+/** The page's own font, so the map's labels match the panels. MapLibre draws them from it in the browser. */
+function pageFonts(): string[] {
+  return getComputedStyle(document.body).fontFamily.split(",").map((f) => f.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
 }
 
 const OSM = {
@@ -118,7 +132,7 @@ export default function MapView({ points, findings, focusRows, highlight, tiles 
     if (!box.current) return;
     const map = new maplibregl.Map({
       container: box.current,
-      style: { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: {} }] },
+      style: { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": cssColor("--sea") } }] },
       bounds: CANADA_VIEW,
       fitBoundsOptions: { padding: 12 },
       attributionControl: false,
@@ -126,17 +140,14 @@ export default function MapView({ points, findings, focusRows, highlight, tiles 
       trackResize: false, // done below, without MapLibre's 50 ms delay
     });
     mapRef.current = map;
+    // On a narrow map the credit line folds into its (i) button, so it does not run under the floating tools.
+    const credit = foldCreditWhenNarrow(map);
     map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), "bottom-left");
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Outlines: Natural Earth" }), "bottom-right");
 
     ready.current = new Promise<void>((resolve) => {
       map.on("load", async () => {
-        // On a narrow map the credit line starts folded into its (i) button, so it does not run under the floating tools.
-        if (map.getContainer().clientWidth < 900) {
-          const credit = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
-          credit?.classList.remove("maplibregl-compact-show");
-          credit?.removeAttribute("open");
-        }
+        credit.check();
         map.addSource("countries", { type: "geojson", data: EMPTY });
         map.addSource("borders", { type: "geojson", data: EMPTY });
         map.addSource("points", { type: "geojson", data: EMPTY });
@@ -151,6 +162,14 @@ export default function MapView({ points, findings, focusRows, highlight, tiles 
           paint: { "circle-radius": 14, "circle-opacity": 0.18, "circle-stroke-width": 2 },
         });
         map.addLayer({ id: "points", type: "circle", source: "points", paint: { "circle-radius": 6, "circle-stroke-width": 2 } });
+        map.addLayer({
+          id: "labels", type: "symbol", source: "points", minzoom: LABEL_ZOOM,
+          layout: {
+            "text-field": ["get", "id"], "text-font": pageFonts(), "text-size": 12, "text-anchor": "left", "text-offset": [0.85, 0],
+            "text-padding": 1,
+          },
+          paint: { "text-halo-width": 1.6, "text-halo-blur": 0.2 },
+        });
         applyPalette(map, tilesRef.current);
         resolve();
         try {
@@ -201,14 +220,17 @@ export default function MapView({ points, findings, focusRows, highlight, tiles 
     // The panel beside the map can be resized, which MapLibre doesn't notice on its own.
     // Resize and repaint in the same frame as the layout change. Left to itself MapLibre waits 50 ms, so while a
     // window is dragged wider the map trails behind its box and flickers.
-    const ro = new ResizeObserver(() => { map.resize(); map.redraw(); });
+    const ro = new ResizeObserver(() => { map.resize(); map.redraw(); credit.check(); });
     ro.observe(box.current);
+    const stopReveal = revealWhenDrawn(map, box.current);
 
     const mq = matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => ready.current?.then(() => applyPalette(map, tilesRef.current));
     mq.addEventListener("change", onScheme);
     window.addEventListener(THEME_EVENT, onScheme); // the header's light and dark switch
     return () => {
+      stopReveal();
+      credit.stop();
       ro.disconnect();
       mq.removeEventListener("change", onScheme);
       window.removeEventListener(THEME_EVENT, onScheme);

@@ -157,3 +157,16 @@ describe("regional samples", () => {
     expect(f.likelyFix!.lonLat[0][0]).toBeCloseTo(-64.78, 1);
   });
 });
+
+it("reads a large headered file including an extra column on its last row", () => {
+  const text = "Point,Northing,Easting\n" + "A,5091234,681234\n".repeat(150000) + "B,5091240,681240,note";
+  const a = analyze(text);
+  expect(a.dataset.rows).toHaveLength(150001);
+  expect(a.columns.map((c) => c.kind)).toEqual(["id", "northing", "easting", "unknown"]);
+});
+
+it("checks precision when a row has only one of its two coordinates", () => {
+  const { r } = run("Point,Northing,Easting\n" + "A,5091234.123,681234.123\n".repeat(16) + "B,5091240.123");
+  expect(r.points).toHaveLength(17);
+  expect(r.points.at(-1)?.lonLat).toBeUndefined();
+});

@@ -19,6 +19,6 @@ export function r06(input: CheckInput): Finding[] {
         : "NAD83(CSRS) versions differ by up to a few centimetres, which matters for precise work."
     }`,
     suggestion: "Find these in the job report or ask whoever produced the file, then fill them in above.",
-    learn: "/#recipe",
+    learn: "/learn/#recipe",
   }];
 }

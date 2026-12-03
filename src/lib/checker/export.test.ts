@@ -5,6 +5,7 @@ import { conversionBlocked, csvCell, exportName, heightsBlocked, toCsv, type Exp
 import { applyFix } from "./fix";
 import { setField } from "./label";
 import { SAMPLES } from "./samples";
+import { pointsFromText } from "@/lib/cogo/output";
 
 const geoid = loadTestGeoid();
 const sample = (id: string) => SAMPLES.find((s) => s.id === id)!;
@@ -56,6 +57,16 @@ describe("toCsv", () => {
     expect(lines.find((l) => l.startsWith("101,"))).toBe([src[0], src[2], src[1], src[3], src[4]].join(","));
   });
 
+  it("drops the previous frame version and reopens an ITRF label with no version", () => {
+    const a = analyze("# NAD83(CSRS) v8, epoch 2010.0\nPoint,Lat,Lon\n1,45.96,-66.65");
+    expect(setField(a.label, "frame", "NAD83(CSRS)").version.value).toBe("v8");
+    const { text, back } = roundTrip({ ...a, label: setField(a.label, "frame", "ITRF") });
+    expect(text).toContain("# Frame: ITRF, version unknown");
+    expect(back.label.frame.value).toBe("ITRF");
+    expect(back.label.version.value).toBeUndefined();
+    expect(back.label.epoch.value).toBe("2010.0");
+  });
+
   it("writes unknown label parts as unknown, never a guess", () => {
     const s = sample("local-grid");
     const text = toCsv(input(analyze(s.text, s.filename)));
@@ -79,6 +90,52 @@ describe("toCsv", () => {
     expect(text).not.toMatch(/\d,\d{3}\s*$/m);
     expect(text).toMatch(/"46°48'\d\d\.\d{4}""N"/);
   });
+
+  it("reopens multiline codes and point names starting with a comment marker", () => {
+    const original = 'Point,Northing,Easting,Code\n"#5",5091234,681234,"iron pin\n// field note"\n";2",5091240,681240,control';
+    const { back } = roundTrip(analyze(original));
+    expect(back.dataset.rows).toEqual([["#5", "5091234", "681234", "iron pin\n// field note"], [";2", "5091240", "681240", "control"]]);
+  });
+
+  it("keeps a projected point with an empty ID at the start of a semicolon record", () => {
+    const a = analyze("; NAD83(CSRS) UTM 19N\n;5091234,123;681234,567;12,3\n2;5091240,000;681250,000;12,9");
+    expect(a.dataset.comments).toEqual(["NAD83(CSRS) UTM 19N"]);
+    expect(a.dataset.rows[0]).toEqual(["", "5091234,123", "681234,567", "12,3"]);
+    expect(check(a, { geoid }).points).toHaveLength(2);
+    const { text, back } = roundTrip(a);
+    expect(text).toContain("\n,5091234.123,681234.567,12.3\n");
+    expect(back.dataset.rows[0]).toEqual(["", "5091234.123", "681234.567", "12.3"]);
+    expect(check(back, { geoid }).points).toHaveLength(2);
+  });
+
+  it.each([
+    ["Ellipsoidal height,Orthometric height", "12.5,34.5", "h", "12.5"],
+    ["Orthometric height,Ellipsoidal height", "34.5,12.5", "CGVD2013", "34.5"],
+  ])("imports the height type of the first column in %s", (headers, values, type, height) => {
+    const file = `# UTM 19N, CGVD2013\nPoint,Northing,Easting,${headers}\nP1,5091234,681234,${values}`;
+    const pasted = pointsFromText(file);
+    expect(pasted.label.heights).toBe(type);
+    expect(pasted.points[0].h).toBe(height);
+  });
+
+  it("preserves additional names and descriptions through repeated exports", () => {
+    const source = "Point,Northing,Easting,Code,Station,Remarks\nP1,5091234,681234,IP,Old P1,Found cap";
+    const first = roundTrip(analyze(source)).back;
+    const second = roundTrip(first).back;
+    for (const a of [first, second]) {
+      expect(a.dataset.headers).toEqual(["Point", "Northing", "Easting", "Code", "Station", "Remarks"]);
+      expect(a.dataset.rows[0]).toEqual(["P1", "5091234", "681234", "IP", "Old P1", "Found cap"]);
+    }
+  });
+
+  it("preserves point names, codes and other text through export and COGO paste", () => {
+    const source = "Point;Northing;Easting;Height;Code;Parcel\n001,02;5091234,10;681234,50;12,00;04,05;006,07";
+    const { text, back } = roundTrip(analyze(source));
+    expect(back.dataset.rows[0]).toEqual(["001,02", "5091234.10", "681234.50", "12.00", "04,05", "006,07"]);
+    for (const file of [source, text]) {
+      expect(pointsFromText(file).points[0]).toMatchObject({ name: "001,02", code: "04,05", e: "681234.50", n: "5091234.10", h: "12.00" });
+    }
+  });
 });
 
 describe("round trip: an exported file reads back the same", () => {
@@ -93,6 +150,13 @@ describe("round trip: an exported file reads back the same", () => {
     });
   }
 
+  it("takes the exported label from its named fields even when a note describes another system", () => {
+    const a = analyze("# WGS84, UTM 19N, units: m\nPoint,Northing,Easting\nP1,5091234,681234");
+    const { back } = roundTrip(a, { notes: ["Note: older control used NAD83(CSRS) v8, EPSG:2953 and US survey feet."] });
+    expect(back.label.frame.value).toBe("WGS84");
+    expect(back.label.projection.value).toBe("utm19n");
+    expect(back.label.units.value).toBe("m");
+  });
   it("reads the label from the comments, not a stale file name", () => {
     const s = sample("wrong-projection");
     const a = fixAll(analyze(s.text, s.filename));
@@ -100,6 +164,22 @@ describe("round trip: an exported file reads back the same", () => {
     const { back } = roundTrip(a, {}, s.filename); // job-2041-mtm-checked.csv
     expect(back.label.projection.value).toBe("utm19n");
     expect(rules(back)).toEqual([]);
+  });
+
+  it.each([
+    ["ft", "feet", false],
+    ["international feet", "ft", true],
+    ["international ft", "ft", true],
+    ["US survey ft", "US survey ft", true],
+    ["US survey feet", "US survey ft", true],
+  ])("preserves the meaning of a projected file labelled %s", (original, unit, known) => {
+    const s = sample("feet");
+    const a = analyze(`# Units: ${original}\n${s.text}`);
+    expect(a.label.units.value).toBe(unit);
+    const { back } = roundTrip(a);
+    expect(back.label.units.value).toBe(unit);
+    expect(conversionBlocked(input(back)) === undefined).toBe(known);
+    expect(check(back).points[0].x).toBe(check(a).points[0].x);
   });
 });
 
@@ -147,7 +227,7 @@ describe("conversion", () => {
   it("needs to know which foot before converting feet to metres", () => {
     const s = sample("feet");
     let a = fixAll(analyze(s.text, s.filename));
-    expect(a.label.units.value).toBe("ft");
+    expect(a.label.units.value).toBe("feet");
     expect(conversionBlocked(input(a))).toMatch(/which foot/);
     a = { ...a, label: setField(a.label, "units", "ft") }; // chosen in the form
     expect(conversionBlocked(input(a))).toBeUndefined();
@@ -179,6 +259,17 @@ describe("height conversion", () => {
     expect(H).toBeCloseTo(-3.5 + 21.93, 1);
     expect(back.label.heightRef.value).toBe("CGVD2013");
     expect(rules(back)).toEqual([]);
+  });
+
+  it("retains height units on geographic CSVs and writes metre heights when projecting them", () => {
+    const a = analyze(`# Units: US survey ft\n${text}`);
+    const { back } = roundTrip(a);
+    expect(back.label.units.value).toBe("US survey ft");
+    const expectedHeight = -3.5 * 1200 / 3937;
+    expect(check(back).points[0].h).toBeCloseTo(expectedHeight, 9);
+    const projected = roundTrip(a, { target: "utm19n" }).back;
+    expect(projected.label.units.value).toBe("m");
+    expect(check(projected).points[0].h).toBeCloseTo(expectedHeight, 3);
   });
 
   it("explains when heights can't be converted", () => {

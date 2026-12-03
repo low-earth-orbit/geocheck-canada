@@ -6,8 +6,8 @@ export const dynamic = "force-static";
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${SITE_URL}/`, changeFrequency: "monthly", priority: 1 },
-    { url: `${SITE_URL}/check/`, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/map/`, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/cogo/`, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/learn/`, changeFrequency: "monthly", priority: 0.7 },
   ];
 }

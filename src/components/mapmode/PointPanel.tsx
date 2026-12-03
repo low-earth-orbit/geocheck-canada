@@ -11,7 +11,7 @@ const sp = (v: number, dp: number) => v.toFixed(dp).replace(/\B(?=(\d{3})+(?!\d)
 const signed = (v: number, dp: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(dp)}`;
 const ppm = (f: number) => signed((f - 1) * 1e6, 1);
 
-export type HeightView = Heights & { loading?: boolean; failed?: boolean };
+export type HeightView = Heights & { loading?: boolean; failed?: boolean; paused?: boolean };
 
 type Props = {
   title: string;
@@ -59,8 +59,8 @@ export function PointPanel({ title, lonLat, crs, geoid, heights, epoch, typed, o
                 <tr><th scope="row">System</th><td>{crs.name}, NAD83(CSRS)</td></tr>
               </>
             )}
-            <tr><th scope="row">Latitude</th><td><b>{dms(lat, "N", "S")}</b> <small>({lat.toFixed(6)})</small></td></tr>
-            <tr><th scope="row">Longitude</th><td><b>{dms(lon, "E", "W")}</b> <small>({lon.toFixed(6)})</small></td></tr>
+            <tr><th scope="row">Latitude</th><td><b>{dms(lat, "N", "S")}</b> <small className="mm-dec">({lat.toFixed(6)})</small></td></tr>
+            <tr><th scope="row">Longitude</th><td><b>{dms(lon, "E", "W")}</b> <small className="mm-dec">({lon.toFixed(6)})</small></td></tr>
           </tbody>
         </table>
         <p className="mm-actions">
@@ -80,7 +80,7 @@ export function PointPanel({ title, lonLat, crs, geoid, heights, epoch, typed, o
             <tr>
               <th scope="row">H</th>
               <td>{heights.H !== undefined ? `${heights.H.toFixed(1)} m` : heights.loading ? "loading…" : "—"}</td>
-              <td>Orthometric, CGVD2013{heights.H !== undefined ? `; ${source}` : heights.failed ? "; the terrain model couldn't be read here" : ""}</td>
+              <td>Orthometric, CGVD2013{heights.H !== undefined || heights.loading ? `; ${source}` : heights.paused ? "; terrain lookups are off in Outlines only" : heights.failed ? "; the terrain model couldn't be read here" : ""}</td>
             </tr>
             <tr>
               <th scope="row">N</th>
@@ -122,9 +122,11 @@ export function PointPanel({ title, lonLat, crs, geoid, heights, epoch, typed, o
               <tbody>
                 <tr><th scope="row">Scale factor</th><td><b>{p.factors.k.toFixed(6)}</b> <small>{ppm(p.factors.k)} ppm</small></td></tr>
                 <tr><th scope="row">Convergence</th><td><b>{signed(p.factors.convergence, 4)}°</b> <small>grid north {p.factors.convergence >= 0 ? "east" : "west"} of true north</small></td></tr>
-                {p.factors.elevation !== undefined && (
-                  <tr><th scope="row">Elevation factor</th><td><b>{p.factors.elevation.toFixed(6)}</b> <small>{ppm(p.factors.elevation)} ppm</small></td></tr>
-                )}
+                {/* Kept while the height loads, so the rows below don't jump when it arrives. */}
+                <tr>
+                  <th scope="row">Elevation factor</th>
+                  <td>{p.factors.elevation !== undefined ? <><b>{p.factors.elevation.toFixed(6)}</b> <small>{ppm(p.factors.elevation)} ppm</small></> : <small>{heights.loading ? "loading…" : "needs a height"}</small>}</td>
+                </tr>
                 <tr><th scope="row">Combined</th><td><b>{p.factors.combined.toFixed(6)}</b> <small>grid = ground × {p.factors.combined.toFixed(6)}{p.factors.elevation === undefined ? " (no height yet)" : ""}</small></td></tr>
               </tbody>
             </table>

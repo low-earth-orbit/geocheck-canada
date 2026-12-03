@@ -2,8 +2,38 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-/** One line of a right-click menu. A "-" draws a divider. */
-export type MenuItem = { text: string; run: () => void; danger?: boolean; disabled?: boolean } | "-";
+/**
+ * One line of a menu, right-click or "Actions ▾". A "-" draws a divider. `danger` (red, last, after a divider) is
+ * for what deletes or removes; `label` names the item for a screen reader when its text alone is ambiguous.
+ */
+export type MenuItem = { text: string; run: () => void; danger?: boolean; disabled?: boolean; label?: string } | "-";
+
+/** Dividers at the ends or doubled up come from items left out; tidy them away. */
+export const tidyItems = (items: MenuItem[]) => items.filter((it, i, all) => it !== "-" || (i > 0 && i < all.length - 1 && all[i - 1] !== "-"));
+
+/** The arrow keys, Home and End move between a menu's enabled items, wrapping round. True when the key was used. */
+export function moveInMenu(e: KeyboardEvent, box: HTMLElement | null): boolean {
+  const items = [...(box?.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)") ?? [])];
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const to = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : null;
+  if (to === null) return false;
+  e.preventDefault();
+  items[(to + items.length) % items.length]?.focus();
+  return true;
+}
+
+/** A menu's lines as buttons and dividers, the same in every menu. */
+export function MenuItems({ items, choose }: { items: MenuItem[]; choose: (run: () => void) => void }) {
+  return items.map((it, i) =>
+    it === "-" ? (
+      <hr key={i} />
+    ) : (
+      <button key={i} type="button" role="menuitem" tabIndex={-1} disabled={it.disabled} aria-label={it.label} className={it.danger ? "danger" : undefined} onClick={() => choose(it.run)}>
+        {it.text}
+      </button>
+    ),
+  );
+}
 type Open = { x: number; y: number; label: string; items: MenuItem[]; back: Element | null };
 
 /** Copy text and say so. Resolves to the message to show. */
@@ -31,8 +61,7 @@ export function useContextMenu(): { menu: ReactNode; open: (at: { x: number; y: 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const open = useCallback((at: { x: number; y: number }, label: string, items: MenuItem[]) => {
-    // Dividers at the ends or doubled up come from items left out; tidy them away.
-    const tidy = items.filter((it, i, all) => it !== "-" || (i > 0 && i < all.length - 1 && all[i - 1] !== "-"));
+    const tidy = tidyItems(items);
     if (!tidy.length) return;
     setPos(null);
     setState({ ...at, label, items: tidy, back: document.activeElement });
@@ -81,13 +110,8 @@ export function useContextMenu(): { menu: ReactNode; open: (at: { x: number; y: 
   }, [state, close]);
 
   const onKey = (e: KeyboardEvent) => {
-    const items = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)") ?? [])];
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    const to = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : null;
-    if (to !== null) {
-      e.preventDefault();
-      items[(to + items.length) % items.length]?.focus();
-    } else if (e.key === "Escape" || e.key === "Tab") {
+    if (moveInMenu(e, box.current)) return;
+    if (e.key === "Escape" || e.key === "Tab") {
       e.preventDefault();
       close(true);
     }
@@ -105,15 +129,7 @@ export function useContextMenu(): { menu: ReactNode; open: (at: { x: number; y: 
           onKeyDown={onKey}
           onContextMenu={(e) => e.preventDefault()}
         >
-          {state.items.map((it, i) =>
-            it === "-" ? (
-              <hr key={i} />
-            ) : (
-              <button key={i} role="menuitem" tabIndex={-1} disabled={it.disabled} className={it.danger ? "danger" : undefined} onClick={() => { close(true); it.run(); }}>
-                {it.text}
-              </button>
-            ),
-          )}
+          <MenuItems items={state.items} choose={(run) => { close(true); run(); }} />
         </div>
       )}
       <p className="toast" role="status">{notice}</p>

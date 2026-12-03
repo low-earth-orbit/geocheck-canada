@@ -7,6 +7,7 @@ import type { DistUnit } from "@/lib/cogo/units";
 import type { Crs } from "@/lib/geo/crs";
 import { GEOID_NAME } from "@/lib/geo/geoid";
 import { factor, len, m3 } from "./fmt";
+import { Alpha, ArcToChordFormula, ElevationFactor, GaussianRadius, HMean, RAlpha, RadiusInAzimuth, SimpsonScale, V } from "./Formulas";
 
 export type EndHeight = { name: string; hTyped?: number; h?: number; N?: number };
 
@@ -35,7 +36,7 @@ export function ReductionSteps({ red, crs, unit, ends, noGround }: Props) {
           {ends.map((e) => e.N !== undefined && e.hTyped !== undefined && e.h !== undefined && (
             <p key={e.name} className="calc">{e.name}: h = H + N = {e.hTyped.toFixed(3)} + ({e.N.toFixed(3)}) = {e.h.toFixed(3)} m</p>
           ))}
-          <p className="note">N from {GEOID_NAME}, the model that defines CGVD2013. <Link href="/#height">Refresher: heights</Link></p>
+          <p className="note">N from {GEOID_NAME}, the model that defines CGVD2013. <Link href="/learn/#height">Refresher: heights</Link></p>
         </li>
       )}
       <li>
@@ -43,21 +44,12 @@ export function ReductionSteps({ red, crs, unit, ends, noGround }: Props) {
         {g ? (
           <>
             <p className="calc">ground × elevation factor = ellipsoidal: {g.distance.toFixed(4)} × {g.ef.toFixed(9)} = {red.ellipsoidal.toFixed(4)} m</p>
-            <p className="calc">
-              elevation factor ={" "}
-              <math><mfrac><msub><mi>R</mi><mi>α</mi></msub><mrow><msub><mi>R</mi><mi>α</mi></msub><mo>+</mo><msub><mi>h</mi><mtext>mean</mtext></msub></mrow></mfrac></math>
-              {" "}= {g.Ralpha.toFixed(1)} / ({g.Ralpha.toFixed(1)} + {g.hMean.toFixed(3)})
-            </p>
+            <p className="calc">elevation factor = <ElevationFactor /> = {g.Ralpha.toFixed(1)} / ({g.Ralpha.toFixed(1)} + {g.hMean.toFixed(3)})</p>
+            <p className="calc"><RadiusInAzimuth /> = {g.Ralpha.toFixed(1)} m</p>
             <p className="note">
-              <math>
-                <msub><mi>R</mi><mi>α</mi></msub><mo>=</mo>
-                <mfrac>
-                  <mrow><mi>M</mi><mi>N</mi></mrow>
-                  <mrow><mi>M</mi><msup><mi>sin</mi><mn>2</mn></msup><mi>α</mi><mo>+</mo><mi>N</mi><msup><mi>cos</mi><mn>2</mn></msup><mi>α</mi></mrow>
-                </mfrac>
-              </math>
-              {" "}is the ellipsoid&apos;s radius in the line&apos;s direction; <math><msub><mi>h</mi><mtext>mean</mtext></msub></math> is the mean ellipsoidal
-              height of {ends[0].name} and {ends[1].name}. Point factors elsewhere use the Gaussian mean radius <math><msqrt><mrow><mi>M</mi><mi>N</mi></mrow></msqrt></math>. <Link href="/#height">Refresher: heights</Link>
+              <RAlpha /> is the ellipsoid&apos;s radius in the line&apos;s direction, from its radii of curvature along the meridian (<V v="M" />) and across it (<V v="N" />)
+              at azimuth <Alpha />. <HMean /> is the mean ellipsoidal height of {ends[0].name} and {ends[1].name}. Point factors elsewhere use the
+              Gaussian mean radius <GaussianRadius />. <Link href="/learn/#height">Refresher: heights</Link>
             </p>
           </>
         ) : (
@@ -68,25 +60,31 @@ export function ReductionSteps({ red, crs, unit, ends, noGround }: Props) {
         <h4>Ellipsoid to grid</h4>
         <p className="calc">ellipsoidal × line scale factor = grid: {red.ellipsoidal.toFixed(4)} × {sc.k.toFixed(9)} = {(red.ellipsoidal * sc.k).toFixed(4)} m</p>
         {sc.rule === "simpson" ? (
-          <p className="calc">line scale factor ={" "}<math><mfrac><mrow><msub><mi>k</mi><mn>1</mn></msub><mo>+</mo><mn>4</mn><msub><mi>k</mi><mi>m</mi></msub><mo>+</mo><msub><mi>k</mi><mn>2</mn></msub></mrow><mn>6</mn></mfrac></math>{" "}= ({sc.k1.toFixed(9)} + 4 × {sc.km.toFixed(9)} + {sc.k2.toFixed(9)}) / 6</p>
+          <p className="calc">line scale factor = <SimpsonScale /> = ({sc.k1.toFixed(9)} + 4 × {sc.km.toFixed(9)} + {sc.k2.toFixed(9)}) / 6</p>
         ) : (
           <p className="calc">line scale factor = k at the midpoint = {sc.km.toFixed(9)} (lines under 1 km)</p>
         )}
-        <p className="note">Point scale factors of {crs.name} ({FAMILY_NAME[fam]}). <Link href="/#recipe">Refresher: the full label</Link></p>
+        <p className="note">Point scale factors of {crs.name} ({FAMILY_NAME[fam]}). <Link href="/learn/#recipe">Refresher: the full label</Link></p>
       </li>
       <li>
         <h4>Geodetic azimuth to grid direction</h4>
         <p className="calc">T = azimuth − convergence = {dms(red.az, 2)} − ({signed(red.gamma1)}) = {dms(red.T, 2)}</p>
         <p className="note">
           Convergence γ is positive when grid north is east of true north. Here it is {red.gamma1 >= 0 ? "positive: grid north is east of true north" : "negative: grid north is west of true north"} at {ends[0].name}.{" "}
-          <Link href="/#shape">Refresher: the ellipsoid</Link>
+          <Link href="/learn/#shape">Refresher: the ellipsoid</Link>
         </p>
       </li>
       <li>
         <h4>To the chord (t − T)</h4>
         <p className="calc">t = T + (t − T) = {dms(red.T, 2)} {seconds(red.tT.sec, 3)} = {dms(red.t, 2)}</p>
+        <p className="calc"><ArcToChordFormula kind={red.tT.kind} /></p>
         <p className="note">
-          The projected geodesic is curved; the chord between the grid coordinates is straight. For {FAMILY_NAME[fam]}: t − T = {red.tT.formula}.
+          The projected geodesic is curved; the chord between the grid coordinates is straight. The formula is for {FAMILY_NAME[fam]}
+          {red.tT.kind === "tm"
+            ? <>, with <V v="x" /> measured from the central meridian</>
+            : red.tT.kind === "sterea"
+              ? <>, with <V v="x" /> and <V v="y" /> measured from the origin</>
+              : <>: <V v="L" /> is the line&apos;s length and <V v="g" /> how fast ln <V v="k" /> changes across it, at the start and the middle</>}.
           It matters on long lines far from the centre of the projection.
         </p>
       </li>

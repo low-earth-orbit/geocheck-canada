@@ -50,26 +50,30 @@ export function FrameFigure({ g }: { g: ReturnType<typeof frame> }) {
 }
 
 export function EpochFigure({ g, year }: { g: ReturnType<typeof epoch>; year: number }) {
-  const { cx, cy, nad83: D, itrf: I } = g;
+  const { cx, cy, box, nad83: D, itrf: I } = g;
+  const T0 = g.trail[0];
   return (
     <Svg label="Coordinates of one monument in three frames over time">
       {g.vlines.map((l, i) => (
-        <line key={"v" + i} x1={l.x} y1={22} x2={l.x} y2={250} stroke="var(--rule)" strokeWidth={l.w} />
+        <line key={"v" + i} x1={l.x} y1={box.y0} x2={l.x} y2={box.y1} stroke="var(--rule)" strokeWidth={l.w} />
       ))}
       {g.hlines.map((l, i) => (
-        <line key={"h" + i} x1={54} y1={l.y} x2={306} y2={l.y} stroke="var(--rule)" strokeWidth={l.w} />
+        <line key={"h" + i} x1={box.x0} y1={l.y} x2={box.x1} y2={l.y} stroke="var(--rule)" strokeWidth={l.w} />
       ))}
+      <text x={cx} y={box.y0 - 6} textAnchor="middle" className="m">North</text>
+      <text x={box.x1 + 4} y={cy + 4} className="m">East</text>
       <line x1={D[0]} y1={D[1]} x2={cx} y2={cy} stroke="var(--mute)" strokeDasharray="3 3" />
       {year > 1997 && <polyline points={pts(g.trail)} fill="none" stroke="var(--red)" strokeWidth={1.5} opacity={0.6} />}
+      {year > 1997 && <text x={T0[0] + 8} y={T0[1] + 4} className="m">1997</text>}
       <rect x={cx - 5} y={cy - 5} width={10} height={10} fill="var(--blue)" />
       <text x={cx + 10} y={cy - 14} style={{ fill: "var(--blue)" }}>NATRF2022</text>
       <circle cx={D[0]} cy={D[1]} r={5} fill="var(--ink)" />
       <text x={D[0] - 10} y={D[1] + 4} textAnchor="end">NAD83(CSRS)</text>
       <circle cx={I[0]} cy={I[1]} r={5} fill="var(--red)" />
       <text x={I[0]} y={I[1] + 24} textAnchor="middle" style={red}>ITRF2020</text>
-      <line x1={54} y1={278} x2={114} y2={278} stroke="var(--ink)" strokeWidth={2} />
-      <text x={120} y={282}>1 m</text>
-      <text x={352} y={282} textAnchor="end" className="m">One monument, three coordinates</text>
+      <line x1={box.x0} y1={box.y1 + 30} x2={box.x0 + g.metre} y2={box.y1 + 30} stroke="var(--ink)" strokeWidth={2} />
+      <text x={box.x0 + g.metre + 6} y={box.y1 + 34}>1 m</text>
+      <text x={180} y={292} textAnchor="middle" className="m">One monument, three coordinates</text>
     </Svg>
   );
 }
@@ -82,12 +86,17 @@ export function HeightFigure({ g }: { g: ReturnType<typeof height> }) {
       <polygon points={`${pts(g.terrain)} 340,300 20,300`} fill="var(--land)" />
       <line x1={20} y1={y0} x2={340} y2={y0} stroke="var(--ink)" strokeWidth={1} />
       <polyline points={pts(g.geoid)} fill="none" stroke="var(--red)" strokeWidth={1.5} strokeDasharray="5 3" />
-      <text x={24} y={y0 - 8}>Ellipsoid, h = 0</text>
+      {/* The label sits at whichever end the point and its bars are not, so they never cross it. */}
+      {px > 140 ? <text x={24} y={y0 - 8}>Ellipsoid, h = 0</text> : <text x={336} y={y0 - 8} textAnchor="end">Ellipsoid, h = 0</text>}
       <text x={24} y={g.yN0 + 18} style={red}>Geoid, about sea level</text>
       <line x1={px - 10} y1={y0} x2={px - 10} y2={yN} stroke="var(--red)" strokeWidth={3} />
       <line x1={px} y1={yN} x2={px} y2={yh} stroke="var(--blue)" strokeWidth={3} />
       <line x1={px + 10} y1={y0} x2={px + 10} y2={yh} stroke="var(--ink)" strokeWidth={3} />
       <circle cx={px} cy={yh} r={5} fill="var(--bg)" stroke="var(--ink)" strokeWidth={2} />
+      {/* Each bar named in the readout's colour: N left of its red bar, H just under the point, h right of its bar. */}
+      <text x={px - 16} y={(y0 + yN) / 2 + 4} textAnchor="end" style={red}>N</text>
+      <text x={px - 14} y={yh + 14} textAnchor="end" style={{ fill: "var(--blue)" }}>H</text>
+      <text x={px + 16} y={(y0 + yh) / 2 + 4}>h</text>
       <text x={352} y={22} textAnchor="end" className="m">Vertical scale exaggerated</text>
     </Svg>
   );

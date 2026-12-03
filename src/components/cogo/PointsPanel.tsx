@@ -7,7 +7,8 @@ import type { EN } from "@/lib/cogo/reduce";
 import { TO_M, UNIT_SHORT } from "@/lib/cogo/units";
 import { plural } from "./fmt";
 
-export type ComputedPoint = { name: string; en: EN; clash?: boolean };
+/** `clash`: a known point has the same name and is used instead, either as this point's copy or with other coordinates. */
+export type ComputedPoint = { name: string; en: EN; clash?: "copied" | "differs" };
 
 type Props = {
   label: CogoLabel;
@@ -16,7 +17,7 @@ type Props = {
   computed: ComputedPoint[];
   adjusted: boolean;
   onChange: (points: KnownPoint[]) => void;
-  onPasted: (points: KnownPoint[], label: Partial<CogoLabel>, notes: string[]) => void;
+  onPasted: (points: KnownPoint[], label: Partial<CogoLabel>, notes: string[]) => string | undefined;
   onCopy: (p: ComputedPoint) => void;
 };
 
@@ -29,6 +30,8 @@ export function PointsPanel({ label, points, resolved, computed, adjusted, onCha
   const [pasteError, setPasteError] = useState("");
   const u = UNIT_SHORT[label.coordUnits];
   const k = TO_M[label.coordUnits];
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const leave = (id: string) => { if (!left.has(id)) setLeft(new Set(left).add(id)); };
   const set = (id: string, patch: Partial<KnownPoint>) => onChange(points.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const add = () => {
     const id = newId("p");
@@ -38,7 +41,8 @@ export function PointsPanel({ label, points, resolved, computed, adjusted, onCha
   const read = () => {
     const r = pointsFromText(text);
     if (r.error) { setPasteError(r.error); return; }
-    onPasted(r.points, r.label, r.notes);
+    const conflict = onPasted(r.points, r.label, r.notes);
+    if (conflict) { setPasteError(conflict); return; }
     setPasting(false);
     setText("");
     setPasteError("");
@@ -46,7 +50,8 @@ export function PointsPanel({ label, points, resolved, computed, adjusted, onCha
 
   const input = (p: KnownPoint, i: number, f: "name" | "e" | "n" | "h" | "code", name: string, decimal = false) => {
     const id = `pt-${p.id}-${f}`;
-    const err = resolved.errors[id];
+    // A blank field isn't an error until it has been left blank; a wrong value is one as soon as it's typed.
+    const err = p[f].trim() || left.has(id) ? resolved.errors[id] : undefined;
     return (
       <>
         <input
@@ -59,8 +64,10 @@ export function PointsPanel({ label, points, resolved, computed, adjusted, onCha
           aria-describedby={err ? `${id}-err` : undefined}
           value={p[f]}
           onChange={(e) => set(p.id, { [f]: e.target.value })}
+          onBlur={() => leave(id)}
         />
-        {err && <span id={`${id}-err`} className="field-error">{err}</span>}
+        {/* Kept when empty, so a message arriving doesn't make the row taller. */}
+        <span id={`${id}-err`} className={err ? "field-error" : "echo"}>{err}</span>
       </>
     );
   };
@@ -90,7 +97,7 @@ export function PointsPanel({ label, points, resolved, computed, adjusted, onCha
                   <td data-l={`${H_HEAD[label.heights]} (${u})`}>{input(p, i, "h", "height", true)}</td>
                   <td data-l="Code">{input(p, i, "code", "code")}</td>
                   <td data-l="">
-                    <button className="link cogo-del" aria-label={`Delete point ${p.name || i + 1}`} title={`Delete point ${p.name || i + 1}`} onClick={() => onChange(points.filter((x) => x.id !== p.id))}>
+                    <button className="link danger cogo-del" aria-label={`Delete point ${p.name || i + 1}`} title={`Delete point ${p.name || i + 1}`} onClick={() => onChange(points.filter((x) => x.id !== p.id))}>
                       {/* × beside the inputs on wide screens, the word on stacked phone cards. */}
                       <span className="cogo-del-x" aria-hidden="true">×</span>
                       <span className="cogo-del-t" aria-hidden="true">Delete</span>
@@ -118,7 +125,7 @@ export function PointsPanel({ label, points, resolved, computed, adjusted, onCha
             placeholder={"Point,Northing,Easting,Ellipsoidal height,Code\nA,7494445.570,2506146.094,96.2,CONTROL"}
             onChange={(e) => setText(e.target.value)}
           />
-          {pasteError && <p id="cogo-paste-err" className="field-error">{pasteError}</p>}
+          {pasteError && <p id="cogo-paste-err" className="field-error" role="alert">{pasteError}</p>}
           <p className="btns">
             <button className="primary" onClick={read} disabled={!text.trim()}>Add these points</button>
             <button onClick={() => { setPasting(false); setPasteError(""); }}>Cancel</button>
@@ -143,10 +150,14 @@ export function PointsPanel({ label, points, resolved, computed, adjusted, onCha
               <tbody>
                 {computed.map((c) => (
                   <tr key={c.name}>
-                    <td data-l="Name">{c.name} <span className="tag">computed</span>{c.clash && <span className="field-error">A known point has this name too; the known one is used.</span>}</td>
+                    <td data-l="Name">
+                      {c.name} <span className="tag">computed</span>
+                      {c.clash === "copied" && <span className="echo">Copied to known points.</span>}
+                      {c.clash === "differs" && <span className="field-error">The known point {c.name} has other coordinates; the known one is used.</span>}
+                    </td>
                     <td data-l={`Easting (${u})`}>{(c.en[0] / k).toFixed(3)}</td>
                     <td data-l={`Northing (${u})`}>{(c.en[1] / k).toFixed(3)}</td>
-                    <td data-l=""><button className="link" aria-label={`Copy ${c.name} as a known point`} onClick={() => onCopy(c)}>Copy as known</button></td>
+                    <td data-l="">{c.clash !== "copied" && <button className="link" aria-label={`Copy ${c.name} as a known point`} onClick={() => onCopy(c)}>Copy as known</button>}</td>
                   </tr>
                 ))}
               </tbody>

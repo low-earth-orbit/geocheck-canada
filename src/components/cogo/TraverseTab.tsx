@@ -6,7 +6,8 @@ import { DIR_KINDS, DIST_KINDS, emptyLeg, isAngleKind, type CogoLabel, type DirK
 import { activeLegs, legNames, type TraverseResult } from "@/lib/cogo/traverse";
 import { parseLength, showLength, TO_M, UNIT_SHORT } from "@/lib/cogo/units";
 import type { Crs } from "@/lib/geo/crs";
-import { ActionsMenu } from "./ActionsMenu";
+import { ActionsMenu } from "../ActionsMenu";
+import { AngularTolerance, V } from "./Formulas";
 import { brg, len, plural, signed } from "./fmt";
 import { ReductionSteps, type EndHeight } from "./Steps";
 
@@ -44,6 +45,12 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
   const closingName = spec.kind === "loop" ? spec.start : spec.end;
   const err = result.errors;
   const u = UNIT_SHORT[label.distUnits];
+  // The start and closing points are asked for quietly until they are touched or a leg is typed, so a blank job
+  // doesn't open with errors.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const touch = (id: string) => { if (!touched.has(id)) setTouched(new Set(touched).add(id)); };
+  const typed = spec.legs.some((l) => l.dir.trim() || l.dist.trim());
+  const selectErr = (id: string, key?: string) => (key && (typed || touched.has(id)) ? err[key] : undefined);
 
   const focusLeg = (id: string) => setTimeout(() => document.getElementById(`leg-${id}-to`)?.focus(), 0);
   const addLeg = (at = spec.legs.length) => {
@@ -58,17 +65,21 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
     else focusLeg(spec.legs[i + 1].id);
   };
 
-  const select = (id: string, text: string, value: string, onPick: (v: string) => void, describe?: string) => (
-    <div>
-      <label htmlFor={id}>{text}</label>
-      <select id={id} value={value} aria-invalid={!!err[describe ?? ""]} aria-describedby={err[describe ?? ""] ? `${id}-err` : undefined} onChange={(e) => onPick(e.target.value)}>
-        <option value="">Choose…</option>
-        {known.map((n) => <option key={n} value={n}>{n}</option>)}
-      </select>
-      {describe && err[describe] && <span id={`${id}-err`} className="field-error">{err[describe]}</span>}
-    </div>
-  );
-  const textField = (id: string, text: string, value: string, onType: (v: string) => void, errKey: string, echo?: string, mode: "text" | "decimal" = "text") => (
+  const select = (id: string, text: string, value: string, onPick: (v: string) => void, describe?: string) => {
+    const e = selectErr(id, describe);
+    return (
+      <div>
+        <label htmlFor={id}>{text}</label>
+        <select id={id} value={value} aria-invalid={!!e} aria-describedby={e ? `${id}-err` : undefined} onChange={(ev) => { touch(id); onPick(ev.target.value); }} onBlur={() => touch(id)}>
+          <option value="">Choose…</option>
+          {known.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        {/* The line under the field is kept even when empty, so a message arriving doesn't push the form down. */}
+        <span id={`${id}-err`} className={e ? "field-error" : "echo"}>{e}</span>
+      </div>
+    );
+  };
+  const textField = (id: string, text: string, value: string, onType: (v: string) => void, errKey: string, echo?: ReactNode, mode: "text" | "decimal" = "text") => (
     <div>
       <label htmlFor={id}>{text}</label>
       <input id={id} type="text" inputMode={mode} spellCheck={false} value={value} aria-invalid={!!err[errKey]} aria-describedby={`${id}-echo`} onChange={(e) => onType(e.target.value)} />
@@ -87,7 +98,7 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
   const bearingEcho = (t: string) => { const p = parseBearing(t, label.angleFormat); return p.ok ? `= ${dms(p.deg)}` : ""; };
 
   // ---- Legs ----
-  const legInput = (l: Leg, i: number, f: "to" | "dir" | "dist", name: string, extra: { mode?: "decimal"; echo?: string; last?: boolean } = {}) => {
+  const legInput = (l: Leg, i: number, f: "to" | "dir" | "dist", name: string, extra: { mode?: "decimal"; echo?: string; last?: boolean; kind?: string } = {}) => {
     const id = `leg-${l.id}-${f}`;
     const e = err[id];
     return (
@@ -99,13 +110,14 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
           inputMode={extra.mode}
           aria-label={`Leg ${i + 1} ${name}`}
           aria-invalid={!!e}
-          aria-describedby={e || extra.echo ? `${id}-echo` : undefined}
+          aria-describedby={e || extra.echo || extra.kind ? `${id}-echo` : undefined}
           value={l[f]}
           placeholder={f === "to" ? `T${i + 1}` : undefined}
           onChange={(ev) => setLeg(l.id, { [f]: ev.target.value })}
           onKeyDown={extra.last ? (ev) => onLastCell(ev, i) : undefined}
         />
-        {(e || extra.echo) && <span id={`${id}-echo`} className={e ? "field-error" : "echo"}>{e ?? extra.echo}</span>}
+        {/* A leg's own direction or distance type, set from its Actions menu, sits with the value it applies to. */}
+        <span id={`${id}-echo`} className={e ? "field-error" : "echo"}>{extra.kind && <span className="tag">{extra.kind}</span>}{e ?? extra.echo}</span>
       </>
     );
   };
@@ -118,7 +130,10 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
   // ---- Results ----
   const r = result;
   const lin = r.linear, ang = r.angular;
-  const toleranceText = ang && Number.isFinite(ang.toleranceSec) ? `allowed ±${ang.toleranceSec.toFixed(1)}″ (${spec.tolerance}″ × √${ang.count})` : "no tolerance set";
+  // K√n written as math, so the root's bar covers n (a bare "√4" reads as plain text).
+  const toleranceText = ang && Number.isFinite(ang.toleranceSec)
+    ? <>allowed ±{ang.toleranceSec.toFixed(1)}″ (<AngularTolerance k={spec.tolerance} n={ang.count} />)</>
+    : "no tolerance set";
   const kC = TO_M[label.coordUnits];
   const cu = UNIT_SHORT[label.coordUnits];
   const linText = (l: NonNullable<TraverseResult["linear"]>) => l.length < 0.0005 ? "under 0.5 mm" :
@@ -208,19 +223,18 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
               const closing = i === active.length - 1 && !!closingName.trim();
               const p = parseDir(l.dir, k.dir, label);
               const fromBearing = i === 0 && firstAngle && spec.orient === "bearing";
-              const override = [l.dirKind && dirShort[l.dirKind], l.distKind && `${distShort[l.distKind]} distance`].filter(Boolean).join(", ");
               return [
                 <tr key={l.id} className={l.curve ? "is-curve" : undefined}>
-                  {cell("Leg", <>{i + 1}{override && <span className="tag">{override}</span>}</>)}
+                  {cell("Leg", i + 1)}
                   {cell("To", closing ? <span className="cogo-closing">{names[i]} <span className="tag">closing</span></span> : legInput(l, i, "to", "to"))}
                   {cell(
                     l.curve ? "Tangent direction" : "Direction",
-                    fromBearing ? <span className="note">From the start bearing</span> : legInput(l, i, "dir", l.curve ? "tangent direction" : "direction", { echo: l.dir.trim() && p.ok ? `= ${echoDir(p, k.dir)}${k.dir === "true" ? " true" : ""}` : undefined }),
+                    fromBearing ? <span className="note">From the start bearing</span> : legInput(l, i, "dir", l.curve ? "tangent direction" : "direction", { echo: l.dir.trim() && p.ok ? `= ${echoDir(p, k.dir)}${k.dir === "true" && !l.dirKind ? " true" : ""}` : undefined, kind: l.dirKind && dirShort[l.dirKind] }),
                   )}
                   {cell(
                     l.curve ? (l.curve.by === "arc" ? "Arc length" : "Chord") : `Distance (${u})`,
                     <>
-                      {legInput(l, i, "dist", l.curve ? (l.curve.by === "arc" ? "arc length" : "chord") : "distance", { mode: "decimal", echo: distEcho(l), last: !l.curve })}
+                      {legInput(l, i, "dist", l.curve ? (l.curve.by === "arc" ? "arc length" : "chord") : "distance", { mode: "decimal", echo: distEcho(l), last: !l.curve, kind: l.distKind && `${distShort[l.distKind]} distance` })}
                       {l.curve && (
                         <div className="cogo-curve">
                           <label htmlFor={`leg-${l.id}-radius`}>Radius</label>
@@ -254,12 +268,20 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
                     <ActionsMenu
                       name={`leg ${i + 1}`}
                       items={[
-                        { text: "Edit kind", run: () => setKindsFor(kindsFor === l.id ? null : l.id) },
+                        // This leg; more legs; then the one that removes, in red after a divider.
+                        kindsFor === l.id
+                          ? { text: "Hide the kind settings", run: () => setKindsFor(null) }
+                          : { text: "Change direction or distance kind…", run: () => setKindsFor(l.id) },
                         l.curve
                           ? { text: "Make it straight", run: () => setLeg(l.id, { curve: undefined }) }
                           : { text: "Make it a curve", run: () => setLeg(l.id, { curve: { radius: "", by: "arc", side: "R" } }) },
+                        "-",
                         { text: "Insert a leg above", run: () => addLeg(i) },
-                        { text: "Delete", label: `Delete leg ${i + 1}`, run: () => set({ legs: spec.legs.length > 1 ? spec.legs.filter((x) => x.id !== l.id) : [emptyLeg()] }) },
+                        { text: "Insert a leg below", run: () => addLeg(i + 1) },
+                        "-",
+                        spec.legs.length > 1
+                          ? { text: "Delete leg", label: `Delete leg ${i + 1}`, danger: true, run: () => set({ legs: spec.legs.filter((x) => x.id !== l.id) }) }
+                          : { text: "Clear leg", label: `Clear leg ${i + 1}`, danger: true, run: () => set({ legs: [emptyLeg()] }) },
                       ]}
                     />,
                   )}
@@ -288,7 +310,7 @@ export function TraverseTab({ label, spec, known, result, crs, heightOf, onChang
               "closeAngle",
               (() => { const k = kindOf(active.at(-1) ?? spec.legs[0]).dir; const p = parseDir(spec.closeAngle, k, label); return spec.closeAngle.trim() && p.ok ? `= ${echoDir(p, k)}` : "Optional: without it there is no angular check."; })(),
             )}
-            {textField("tv-tol", "Allowed misclosure K (seconds × √n)", spec.tolerance, (v) => set({ tolerance: v }), "tolerance", "Your standard: no provincial value is assumed.", "decimal")}
+            {textField("tv-tol", "Allowed misclosure K (seconds)", spec.tolerance, (v) => set({ tolerance: v }), "tolerance", <>Allowed: <AngularTolerance /> for <V v="n" /> angles. Your standard: no provincial value is assumed.</>, "decimal")}
           </div>
           {spec.kind === "loop" ? (
             <p className="note">Turned to {spec.orient === "backsight" ? `the backsight, ${spec.backsight || "not chosen yet"}` : `the first new point, ${names[0]}`}.</p>

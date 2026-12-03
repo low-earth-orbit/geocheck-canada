@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 type XY = [number, number];
 export type PlotPoint = { row?: number; id?: string; x?: number; y?: number; computed?: boolean };
@@ -17,6 +17,44 @@ type Props = {
   caption?: ReactNode;
   ariaLabel?: string;
 };
+
+type Station = { x: number; y: number; name: string };
+type Box = { x: number; y: number; width: number; height: number };
+
+/** Fit labels beside their stations using the rendered font's dimensions in SVG units. */
+function StationNames({ stations, width, height }: { stations: Station[]; width: number; height: number }) {
+  const group = useRef<SVGGElement>(null);
+  useLayoutEffect(() => {
+    const nodes = Array.from(group.current!.querySelectorAll("text"));
+    if (!nodes[0]?.getBBox) return;
+    const sizes = nodes.map((node) => node.getBBox());
+    const occupied: Box[] = stations.map(({ x, y }) => ({ x: x - 5, y: y - 5, width: 10, height: 10 }));
+    nodes.forEach((node, i) => {
+      const { x, y } = stations[i];
+      const box = sizes[i];
+      const left = x - box.width - 9, right = x + 9;
+      const above = y - box.height - 9, below = y + 9;
+      const centered = Math.min(Math.max(3, x - box.width / 2), width - box.width - 3);
+      const middle = y - box.height / 2;
+      const places = [[right, above], [left, above], [right, below], [left, below], [centered, above], [centered, below], [right, middle], [left, middle]];
+      const place = places.find(([px, py]) =>
+        px >= 2 && px + box.width <= width - 2 && py >= 27 && py + box.height <= height - 32 &&
+        occupied.every((b) => px + box.width + 2 <= b.x || b.x + b.width + 2 <= px ||
+          py + box.height + 2 <= b.y || b.y + b.height + 2 <= py));
+      node.style.visibility = place ? "visible" : "hidden";
+      if (place) {
+        const [px, py] = place;
+        node.setAttribute("transform", `translate(${px - box.x} ${py - box.y})`);
+        occupied.push({ x: px, y: py, width: box.width, height: box.height });
+      }
+    });
+  }, [stations, width, height]);
+  return (
+    <g ref={group} className="lp-names">
+      {stations.map(({ name }, i) => <text key={i} className="lp-name">{name}</text>)}
+    </g>
+  );
+}
 
 /** Points drawn on their own grid: for files that can't be placed on the Earth, and for COGO's plot. */
 export function LocalPlot({ points, lines = [], arrow, labels = false, caption, ariaLabel }: Props) {
@@ -81,9 +119,7 @@ export function LocalPlot({ points, lines = [], arrow, labels = false, caption, 
             </rect>
           ),
         )}
-        {labels && pts.map((p, i) => (
-          <text key={`t${i}`} x={X(p.x) + 7} y={Y(p.y) - 6} className="lp-name">{p.id}</text>
-        ))}
+        {labels && <StationNames stations={pts.map((p) => ({ x: X(p.x), y: Y(p.y), name: p.id ?? "" }))} width={W} height={H} />}
         {ah && <line {...ah} className="lp-arrow" markerEnd="url(#lp-head)" />}
         {ah && <text x={ah.x2 + 6} y={ah.y2 + 4} className="lp-text">{times > 1 ? `misclosure ×${times.toLocaleString()}` : "misclosure"}</text>}
         <line x1={pad} x2={pad + bar * k} y1={H - 14} y2={H - 14} className="lp-bar" />

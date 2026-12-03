@@ -27,6 +27,12 @@ describe("link", () => {
     expect(back.pins.map((p) => [p.name, p.code, p.coords[0]])).toEqual([["Corner, NE", "IP & cap", [-66.64, 45.96]], ["P2", "", [-66.65, 45.97]]]);
   });
 
+  it("reads valid pins even with a damaged projection and missing coordinate fields", () => {
+    const state = decodeHash("#p=%E0%A4%A&v=,46,8&pins=,46,empty;-66,,missing;-66,46,valid;0,0,origin");
+    expect(state.view).toBeUndefined();
+    expect(state.pins.map((p) => p.name)).toEqual(["valid", "origin"]);
+  });
+
   it("ignores junk", () => {
     expect(decodeHash("#v=abc&pins=1,2,x;999,999;%E0%A4%A,45,bad")).toEqual({ pins: [{ id: "link-0", kind: "pin", name: "x", code: "", coords: [[1, 2]] }] });
   });
@@ -41,6 +47,12 @@ describe("storage", () => {
     const [a, b] = parseStored(text);
     expect(a.accuracy).toBe(12.5);
     expect("accuracy" in b).toBe(false);
+  });
+
+  it("recovers pins with malformed stored heights and preserves a valid zero height", () => {
+    const places = [null, { H: "NaN" }, { H: "invalid", h: 0 }, { H: -3 }];
+    const stored = places.map((typed, i) => ({ ...pin(`P${i}`, -66, 46), typed }));
+    expect(parseStored(JSON.stringify(stored)).map((p) => p.typed)).toEqual([undefined, undefined, { h: 0 }, { H: -3 }]);
   });
 
   it("keeps only well-formed features", () => {
@@ -72,6 +84,17 @@ describe("export", () => {
     expect(r.points[0].lonLat![0]).toBeCloseTo(-66.6431, 5);
     // Version and epoch are honestly unknown for a point picked on a map, so the checker asks for them.
     expect(r.findings.map((f) => f.rule).sort()).toEqual(["R06", "R08"]);
+  });
+
+  it("records partial height coverage and the model chosen for a geographic CSV", () => {
+    const points = [pts[0], { ...pts[1], H: undefined, h: undefined }];
+    const text = pointsToCsv(points, getCrs("geographic")!, undefined, "dsm");
+    expect(text).toContain("surface model");
+    expect(text).toContain("heights available for 1 of 2 points");
+    expect(text).toContain("# Units: m");
+    const reopened = analyze(text);
+    expect(reopened.dataset.rows).toHaveLength(2);
+    expect(reopened.dataset.rows[1].slice(3, 5)).toEqual(["", ""]);
   });
 
   it("writes geographic CSV to six decimals", () => {

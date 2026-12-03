@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { footMismatch, parseLength, showLength } from "./units";
+import { footMismatch, parseCoord, parseLength, showLength } from "./units";
 
 const m = (t: string, u: Parameters<typeof parseLength>[1]) => {
   const r = parseLength(t, u);
@@ -24,6 +24,16 @@ describe("lengths", () => {
   it("rejects negative or empty distances", () => {
     expect(parseLength("", "m").ok).toBe(false);
     expect(parseLength("-5", "m").ok).toBe(false);
+  });
+  it("rejects numeric overflow in coordinates and converted lengths", () => {
+    expect(parseCoord("9".repeat(310))).toBeUndefined();
+    expect(parseLength("9".repeat(310), "m").ok).toBe(false);
+    expect(parseLength("9".repeat(308), "ch").ok).toBe(false);
+  });
+  it("carries rounded links into the next chain", () => {
+    const formatted = showLength(1.99999 * 20.1168, "ch");
+    expect(formatted).toBe("2 ch 0.0 lk");
+    expect(m(formatted, "ch")).toBeCloseTo(2 * 20.1168, 9);
   });
   it("shows chains as ch and lk", () => {
     expect(showLength(20.5 * 20.1168, "ch")).toBe("20 ch 50.0 lk");
