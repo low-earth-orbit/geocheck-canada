@@ -2,7 +2,10 @@ export type Dataset = {
   delimiter: string;
   headers: string[] | null;
   rows: string[][];
+  /** Original records, with quoting and internal line endings intact. */
+  rawRows: string[];
   comments: string[];
+  commentLines: number[];
   /** 1-based line number in the original text for each row. */
   lines: number[];
 };
@@ -41,7 +44,7 @@ export type Point = {
   code?: string;
   x?: number; // easting or longitude as given (after unit conversion)
   y?: number; // northing or latitude as given
-  h?: number;
+  h?: number; // first height column, converted to metres
   lonLat?: [number, number]; // undefined when not plottable
 };
 

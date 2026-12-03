@@ -2,11 +2,11 @@
 // and optionally coordinates converted to another projection (same frame) and heights
 // converted between h and H with the geoid.
 //
-// The comment lines are worded so the checker's own label reader picks them up again, and the
-// notes avoid words it would mistake for label hints (frame, projection, unit or datum names).
+// The checker reads the labelled comment lines again when an exported file is reopened.
 import { forward, getCrs, type Crs } from "@/lib/geo/crs";
 import { geoidAt, type GeoidGrid } from "@/lib/geo/geoid";
 import type { CheckResult } from "./check";
+import { COMMENT_PREFIX } from "./parse";
 import { UNIT_TO_M } from "./points";
 import type { ColumnGuess, Dataset, Label, LabelField } from "./types";
 
@@ -23,7 +23,7 @@ export type ExportOptions = {
   findings?: boolean;
   /** Date for the first comment line, YYYY-MM-DD. */
   date?: string;
-  /** Extra "Note: …" comment lines. They must not name frames, projections, units or datums. */
+  /** Extra "Note: …" comment lines. */
   notes?: string[];
 };
 
@@ -40,11 +40,8 @@ export const MISPLACED = ["R01", "R02", "R03", "R04", "R05", "R11", "R12"];
 
 const val = (f: LabelField) => (f.source !== "missing" && f.value ? f.value : undefined);
 
-/** Whether the foot in the label is known for sure: a bare "ft" from a file or a fix could be either. */
-export function footKnown(label: Label): boolean {
-  const u = label.units;
-  if (u.value !== "ft") return true;
-  return (u.source === "user" && !u.evidence) || /\bint/i.test(u.evidence ?? "");
+export function footClarification(label: Label): string | undefined {
+  if (label.units.value === "feet") return "Choose which foot the job used under Label → Units. International feet and US survey feet differ by about 10 m in a northing of 5,000,000 m.";
 }
 
 /** Why coordinates can't be converted, or undefined when they can. */
@@ -52,8 +49,7 @@ export function conversionBlocked({ label, result }: ExportInput): string | unde
   const bad = [...new Set(result.findings.filter((f) => MISPLACED.includes(f.rule)).map((f) => f.rule))];
   if (bad.length) return `${bad.join(", ")} say${bad.length === 1 ? "s" : ""} the points may be misplaced. Fix that first: converting would hide the mistake.`;
   if (!result.points.some((p) => p.lonLat)) return "Nothing is plotted yet, so there is nothing to convert. Set the projection in the label.";
-  if (!footKnown(label)) return "The units say feet without saying which foot. Choose international ft or US survey ft in the label: they differ by 2 parts per million, about 10 m on a 5,000,000 m northing.";
-  return undefined;
+  return footClarification(label);
 }
 
 /** Kinds of height columns, with "height-unknown" resolved from the label when it can be. */
@@ -73,6 +69,8 @@ export function heightsBlocked(input: ExportInput, want: HeightConversion): stri
   const { label, columns, result, geoid } = input;
   const kinds = heightKinds(columns, label);
   if (!kinds.length) return "The file has no height column.";
+  const foot = footClarification(label);
+  if (foot) return foot;
   if (kinds.some((k) => k.kind === "height-ellipsoidal") && kinds.some((k) => k.kind === "height-orthometric"))
     return "The file already has both ellipsoidal and orthometric heights.";
   const from = want === "add-H" ? "height-ellipsoidal" : "height-orthometric";
@@ -89,7 +87,7 @@ export function heightsBlocked(input: ExportInput, want: HeightConversion): stri
 
 /** Quote a CSV cell when it needs it. */
 export function csvCell(s: string): string {
-  return /[",\n\r]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /[",\n\r]|^\s|\s$/.test(s) || COMMENT_PREFIX.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /** A plain decimal written with a comma becomes a point; everything else is copied as is. */
@@ -110,9 +108,10 @@ export function toCsv(input: ExportInput, opts: ExportOptions = {}): string {
   const geographic = kindOf("lat") !== undefined && kindOf("lon") !== undefined;
   const target = opts.target && !conversionBlocked(input) ? getCrs(opts.target) : undefined;
   const k = UNIT_TO_M[val(label.units) ?? "m"] ?? 1;
-  const toMetres = !!target && !geographic && k !== 1; // converting writes metres
+  const toMetres = !!target && k !== 1; // projected output and converted heights use metres
   let commas = false;
-  const raw = (i: number | undefined) => (row: number) => {
+  const raw = (i: number) => (row: number) => rows[row][i] ?? "";
+  const measurement = (i: number | undefined) => (row: number) => {
     if (i === undefined) return "";
     const d = decimalPoint(rows[row][i] ?? "");
     commas ||= d.changed;
@@ -132,11 +131,11 @@ export function toCsv(input: ExportInput, opts: ExportOptions = {}): string {
     cols.push({ header: "Northing", cell: (r) => fmt(en(r)?.[1], 3) });
     cols.push({ header: "Easting", cell: (r) => fmt(en(r)?.[0], 3) });
   } else if (geographic) {
-    cols.push({ header: "Latitude", cell: raw(kindOf("lat")) });
-    cols.push({ header: "Longitude", cell: raw(kindOf("lon")) });
+    cols.push({ header: "Latitude", cell: measurement(kindOf("lat")) });
+    cols.push({ header: "Longitude", cell: measurement(kindOf("lon")) });
   } else {
-    cols.push({ header: "Northing", cell: raw(kindOf("northing")) });
-    cols.push({ header: "Easting", cell: raw(kindOf("easting")) });
+    cols.push({ header: "Northing", cell: measurement(kindOf("northing")) });
+    cols.push({ header: "Easting", cell: measurement(kindOf("easting")) });
   }
 
   const kinds = heightKinds(columns, label);
@@ -146,7 +145,7 @@ export function toCsv(input: ExportInput, opts: ExportOptions = {}): string {
       const v = Number(decimalPoint(rows[r][h.index] ?? "").text);
       return rows[r][h.index]?.trim() && Number.isFinite(v) ? v * k : undefined;
     };
-    cols.push({ header: HEADER[h.kind], cell: toMetres ? (r) => fmt(metres(r), 3) : raw(h.index) });
+    cols.push({ header: HEADER[h.kind], cell: toMetres ? (r) => fmt(metres(r), 3) : measurement(h.index) });
   }
   const conv = opts.heights && !heightsBlocked(input, opts.heights) ? opts.heights : undefined;
   if (conv && geoid) {
@@ -174,7 +173,10 @@ export function toCsv(input: ExportInput, opts: ExportOptions = {}): string {
     cols.push({ header: "Decimal longitude", cell: (r) => fmt(pt(r)?.lonLat?.[0], 9) });
   }
 
-  for (const c of columns.filter((c) => c.kind === "unknown")) {
+  for (const c of columns) {
+    const extraName = c.kind === "id" && c.index !== idc;
+    const extraCode = c.kind === "code" && c.index !== codec;
+    if (c.kind !== "unknown" && !extraName && !extraCode) continue;
     cols.push({ header: headers?.[c.index] || `Column ${c.index + 1}`, cell: raw(c.index) });
   }
 
@@ -207,7 +209,9 @@ function comments(
   const epoch = val(label.epoch);
   if (epoch || ["NAD83(CSRS)", "ITRF", "NATRF2022", "WGS84"].includes(frame ?? "")) out.push(`Epoch: ${epoch ?? "unknown"}`);
   out.push(`Projection: ${o.outputCrs ? (o.outputCrs.kind === "geographic" ? "geographic (latitude and longitude, degrees)" : o.outputCrs.name) : "unknown"}`);
-  if (o.outputCrs?.kind !== "geographic") out.push(`Units: ${o.toMetres ? "m" : (val(label.units) ?? "unknown")}`);
+  const units = o.toMetres ? "m" : val(label.units);
+  if (o.outputCrs?.kind !== "geographic" || (units && units !== "degrees" && columns.some((c) => c.kind.startsWith("height"))))
+    out.push(`Units: ${units === "ft" ? "international ft" : units ?? "unknown"}`);
   const kinds = heightKinds(columns, label);
   if (kinds.length) {
     const hasH = kinds.some((k) => k.kind === "height-orthometric") || o.conv === "add-H";

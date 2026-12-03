@@ -6,8 +6,14 @@ describe("shape", () => {
   it("reports a sphere at zero flattening", () => {
     expect(shape(0).shown).toBe("a sphere");
   });
-  it("scales the exaggeration against real flattening", () => {
-    expect(shape(60).shown).toBe("63× real flattening");
+  it("draws the chosen multiple of the real flattening", () => {
+    expect(shape(30).shown).toBe("30× real flattening");
+    const s = shape(50);
+    expect(s.shown).toBe("50× real flattening");
+    expect(1 - s.b / s.a).toBeCloseTo(50 * 0.0033528, 10);
+  });
+  it("caps the exaggeration at 50×", () => {
+    expect(shape(80).shown).toBe("50× real flattening");
   });
 });
 
@@ -31,6 +37,11 @@ describe("epoch", () => {
   it("matches the velocity (about 2 cm/yr) away from 2020", () => {
     expect(epoch(2030).itrfMinusNatrf).toBe("20 cm");
     expect(epoch(2026).epoch).toBe("2026.0");
+  });
+  it("keeps NAD83(CSRS) and the whole ITRF trail inside the grid", () => {
+    const g = epoch(2035), inside = ([x, y]: [number, number]) => x >= g.box.x0 && x <= g.box.x1 && y >= g.box.y0 && y <= g.box.y1;
+    expect(inside(g.nad83)).toBe(true);
+    expect(g.trail.every(inside)).toBe(true);
   });
 });
 

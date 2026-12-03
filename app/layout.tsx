@@ -1,11 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Inter, Noto_Sans_Math } from "next/font/google";
 import "./globals.css";
 import { SiteNav } from "@/components/SiteNav";
-import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
+import { AUTHOR, SHARE_IMAGE, SITE_URL } from "@/lib/site";
 
 // Downloaded at build time and served from this site, so pages make no font requests elsewhere.
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-sans" });
+// Formulas (MathML) need a font with math tables for fraction bars, roots and sub/superscripts. The systems'
+// own differ (STIX on Apple, Cambria on Windows, often none on Android); this sans one matches Inter everywhere.
+// It has no subsets, so Next adds no preload link: the browser fetches it only on a page that shows a formula.
+// Its fallbacks are other math fonts, not Next's metric-matched Arial, which has no math tables.
+const mathFont = Noto_Sans_Math({ weight: "400", display: "swap", variable: "--font-math", adjustFontFallback: false, fallback: ["STIX Two Math", "Cambria Math", "math"] });
 
 const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("geocheck.theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
 
@@ -16,6 +21,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: "GeoCheck Canada", template: "%s · GeoCheck Canada" },
   description: DESCRIPTION,
+  authors: [AUTHOR],
   applicationName: "GeoCheck Canada",
   keywords: [
     "survey coordinate checker", "NAD83(CSRS)", "UTM", "MTM", "CGVD2013", "CGG2013a geoid", "geodesy",
@@ -41,6 +47,7 @@ const JSON_LD = {
   name: "GeoCheck Canada",
   url: `${SITE_URL}/`,
   description: DESCRIPTION,
+  author: { "@type": "Person", ...AUTHOR },
   applicationCategory: "UtilitiesApplication",
   operatingSystem: "Any (runs in a web browser)",
   browserRequirements: "Requires JavaScript",
@@ -53,7 +60,7 @@ const JSON_LD = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${mathFont.variable}`} suppressHydrationWarning>
       <head>
         {/* The theme chosen with the header button, applied before the first paint so the page never flashes the other one. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
@@ -61,6 +68,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} />
         <SiteNav />
+        {/* No site-wide footer: the credits are under the header's About button. */}
         {children}
       </body>
     </html>

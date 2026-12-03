@@ -30,7 +30,7 @@ function stats(rows: string[][], i: number): Stats {
 const inRange = (s: Stats, lo: number, hi: number) => s.min >= lo && s.max <= hi;
 
 export function guessColumns(d: Dataset): ColumnGuess[] {
-  const width = Math.max(d.headers?.length ?? 0, ...d.rows.map((r) => r.length));
+  const width = d.rows.reduce((max, row) => Math.max(max, row.length), d.headers?.length ?? 0);
   const all = Array.from({ length: width }, (_, i) => i);
   if (d.headers) return fromHeaders(d, all);
   return fromValues(d, all);

@@ -1,12 +1,13 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import type { Analysis, CheckResult } from "@/lib/checker/check";
-import { conversionBlocked, exportName, heightsBlocked, MISPLACED, toCsv, type ExportInput, type HeightConversion } from "@/lib/checker/export";
+import { conversionBlocked, exportName, footClarification, heightsBlocked, MISPLACED, toCsv, type ExportInput, type HeightConversion } from "@/lib/checker/export";
 import { CRS_LIST, getCrs } from "@/lib/geo/crs";
-import { COGO_IMPORT_KEY, importFromLonLat, MAX_COGO_IMPORT, type CogoImport } from "@/lib/cogo/output";
-import type { HeightType } from "@/lib/cogo/job";
+import { COGO_IMPORT_KEY, serializeCogoImport, importedHeightType, importFromLonLat, MAX_COGO_IMPORT, type CogoImport } from "@/lib/cogo/output";
 import { TO_M, type CoordUnit } from "@/lib/cogo/units";
 import type { GeoidGrid } from "@/lib/geo/geoid";
+import { transferPoints } from "@/lib/browser-storage";
 import { downloadText } from "@/lib/download";
 import { IMPORT_KEY, MAX_IMPORT, type ImportedPoints } from "@/lib/mapmode/features";
 
@@ -18,7 +19,7 @@ export type ExportChoices = { target: string; heights: "" | HeightConversion; la
 export const DEFAULT_CHOICES: ExportChoices = { target: "", heights: "", latLon: false, findings: true };
 
 /** Everything the download and the "open in" buttons need, worked out from the file and the choices. */
-export function prepareExport(analysis: Analysis, result: CheckResult, geoid: GeoidGrid | undefined, filename: string, c: ExportChoices) {
+export function prepareExport(analysis: Analysis, result: CheckResult, geoid: GeoidGrid | undefined, filename: string, c: ExportChoices, report: (message: string) => void) {
   const input: ExportInput = { ...analysis, result, geoid };
   const blocked = conversionBlocked(input);
   // A choice made before the conversion became blocked no longer applies.
@@ -39,31 +40,26 @@ export function prepareExport(analysis: Analysis, result: CheckResult, geoid: Ge
   const download = () => downloadText(name, csv(), "text/csv");
 
   const plotted = result.points.filter((p) => p.lonLat);
+  const geographic = analysis.columns.some((col) => col.kind === "lat");
   const misplaced = result.findings.some((f) => MISPLACED.includes(f.rule));
-  const mapBlocked = misplaced
-    ? "Map mode opens the points once none of them are misplaced: apply or dismiss the fixes for the location findings first."
-    : !plotted.length ? "No point has a position to show." : "";
+  const foot = footClarification(analysis.label);
+  const locationIssue = misplaced ? "Resolve the findings about misplaced points before opening them in another tool." : undefined;
+  const mapBlocked = locationIssue || (!geographic && foot) || (!plotted.length && "No point has a position to show.");
   const openOnMap = () => {
     const imp: ImportedPoints = {
       name: filename,
       points: plotted.slice(0, MAX_IMPORT).map((p) => ({ id: p.id ?? `row ${p.row + 1}`, code: p.code, lonLat: p.lonLat! })),
     };
-    sessionStorage.setItem(IMPORT_KEY, JSON.stringify(imp));
-    window.location.assign("/map/");
+    transferPoints(IMPORT_KEY, JSON.stringify(imp), "/map/", report);
   };
 
   // COGO takes grid coordinates: projected files go as they are, latitudes and longitudes are converted on the way.
-  const geographic = analysis.columns.some((col) => col.kind === "lat");
   const gridPoints = result.points.filter((p) => p.x !== undefined && p.y !== undefined);
-  const cogoBlocked = misplaced
-    ? "COGO opens the points once none of them are misplaced: apply or dismiss the fixes for the location findings first."
-    : (geographic ? !plotted.length : !gridPoints.length) ? "No point has coordinates to send." : "";
   const cogoCount = (geographic ? plotted : gridPoints).length;
+  const cogoBlocked = locationIssue || foot || (!cogoCount && "No point has coordinates to send.");
   const openInCogo = () => {
     const L = analysis.label;
-    const ref = L.heightRef.value;
-    const heights: HeightType = ref === "ellipsoidal" ? "h" : ref === "CGVD2013" || ref === "CGVD28" ? ref
-      : analysis.columns.some((col) => col.kind === "height-ellipsoidal") ? "h" : "";
+    const heights = importedHeightType(analysis);
     const source = `the checker (${filename})`;
     const extra = { frame: L.frame.value, epoch: L.epoch.value, heights };
     let imp: CogoImport;
@@ -75,16 +71,15 @@ export function prepareExport(analysis: Analysis, result: CheckResult, geoid: Ge
       imp = {
         source,
         label: { ...extra, projection: crs?.kind === "projected" ? crs.id : "", coordUnits: unit },
-        points: gridPoints.map((p) => ({ name: p.id ?? String(p.row + 1), code: p.code, e: p.x! / TO_M[unit], n: p.y! / TO_M[unit], h: p.h })),
+        points: gridPoints.map((p) => ({ name: p.id ?? String(p.row + 1), code: p.code, e: p.x! / TO_M[unit], n: p.y! / TO_M[unit], h: p.h === undefined ? undefined : p.h / TO_M[unit] })),
       };
     }
-    sessionStorage.setItem(COGO_IMPORT_KEY, JSON.stringify(imp));
-    window.location.assign("/cogo/");
+    transferPoints(COGO_IMPORT_KEY, serializeCogoImport(imp), "/cogo/", report);
   };
 
   return {
     name, csv, download, blocked, target, hBlocked, hasHeights, anyFindings, outGeographic,
-    plotted: plotted.length, misplaced, mapBlocked, openOnMap, cogoBlocked, cogoCount, openInCogo,
+    plotted: plotted.length, mapBlocked, openOnMap, cogoBlocked, cogoCount, openInCogo,
   };
 }
 
@@ -94,6 +89,8 @@ type Props = { analysis: Analysis; ex: PreparedExport; choices: ExportChoices; o
 
 /** Download options: conversions, extra columns, a preview, and the other tools the points can open in. */
 export function ExportPanel({ analysis, ex, choices, onChoices }: Props) {
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const preview = useMemo(() => previewOpen ? ex.csv().split("\n", 14).join("\n") : null, [previewOpen, ex]);
   const set = (c: Partial<ExportChoices>) => onChoices({ ...choices, ...c });
   return (
     <section className="export" aria-label="Export">
@@ -144,9 +141,9 @@ export function ExportPanel({ analysis, ex, choices, onChoices }: Props) {
           )}
         </div>
       )}
-      <details className="ex-options">
+      <details className="ex-options" onToggle={(e) => setPreviewOpen(e.currentTarget.open)}>
         <summary>Preview</summary>
-        <pre className="ex-preview" aria-label="Export preview">{ex.csv().split("\n").slice(0, 14).join("\n")}</pre>
+        {preview !== null && <pre className="ex-preview" aria-label="Export preview">{preview}</pre>}
       </details>
       <div className="ex-options">
         <h2>Open the points in another tool</h2>
@@ -155,8 +152,8 @@ export function ExportPanel({ analysis, ex, choices, onChoices }: Props) {
             <button disabled={!!ex.mapBlocked} onClick={ex.openOnMap}>Open the points in map mode</button>
             <button disabled={!!ex.cogoBlocked} onClick={ex.openInCogo}>Open the points in COGO</button>
           </p>
-          {ex.misplaced ? (
-            <p className="note">Map mode and COGO open the points once none of them are misplaced: apply or dismiss the fixes for the location findings first.</p>
+          {ex.mapBlocked && ex.mapBlocked === ex.cogoBlocked ? (
+            <p className="note">{ex.mapBlocked}</p>
           ) : (
             <>
               {ex.mapBlocked ? <p className="note">{ex.mapBlocked}</p> : ex.plotted > MAX_IMPORT ? <p className="note">Map mode takes the first {MAX_IMPORT} points.</p> : null}

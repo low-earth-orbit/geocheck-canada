@@ -111,7 +111,8 @@ export function emptyJob(): Job {
     traverse: {
       kind: "link", start: "", orient: "backsight", backsight: "", startBearing: "", startBearingKind: "grid",
       end: "", closeAngle: "", closeTo: "point", closePoint: "", closeBearing: "", closeBearingKind: "grid",
-      tolerance: "10", adjusted: false, legs: [emptyLeg()],
+      // A fixed id for the first leg: the page is pre-rendered, and a time-based id would differ from the server's HTML.
+      tolerance: "10", adjusted: false, legs: [{ ...emptyLeg(), id: "l0" }],
     },
     inverse: { from: "", to: "" },
   };

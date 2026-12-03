@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "GeoCheck Canada",
     short_name: "GeoCheck",
     description: "Coordinate file checker, map and COGO for Canadian surveyors.",
-    start_url: "/check/",
+    start_url: "/",
     display: "standalone",
     background_color: "#ffffff",
     theme_color: "#2b63d9",

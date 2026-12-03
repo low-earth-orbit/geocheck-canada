@@ -1,8 +1,8 @@
 // What leaves the COGO page: a CSV in the checker's format, points for map mode, and the hand-off
 // that brings points in from the checker or map mode.
-import { analyze, check } from "@/lib/checker/check";
+import { analyze, check, type Analysis } from "@/lib/checker/check";
 import { setField } from "@/lib/checker/label";
-import { toCsv } from "@/lib/checker/export";
+import { csvCell, toCsv } from "@/lib/checker/export";
 import { forward, getCrs, inverse, utmZoneFor, type Crs } from "@/lib/geo/crs";
 import type { ImportedPoints, LonLat } from "@/lib/mapmode/features";
 import { findColumn, heightColumn, isGeographic } from "@/lib/checker/columns";
@@ -25,9 +25,8 @@ export function cogoCsv(job: Job, points: OutPoint[], date?: string): string {
   const k = TO_M[job.label.coordUnits];
   const anyH = points.some((p) => p.hTyped !== undefined);
   const head = ["Point", "Northing", "Easting", ...(anyH ? [HEIGHT_HEAD[job.label.heights]] : []), "Code", "Computed"];
-  const cell = (s: string) => (/[",\n\r]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const rows = points.map((p) =>
-    [p.name, (p.en[1] / k).toFixed(3), (p.en[0] / k).toFixed(3), ...(anyH ? [p.hTyped === undefined ? "" : (p.hTyped / k).toFixed(3)] : []), p.code, p.computed ? "yes" : ""].map(cell).join(","),
+    [p.name, (p.en[1] / k).toFixed(3), (p.en[0] / k).toFixed(3), ...(anyH ? [p.hTyped === undefined ? "" : (p.hTyped / k).toFixed(3)] : []), p.code, p.computed ? "yes" : ""].map(csvCell).join(","),
   );
   let a = analyze([head.join(","), ...rows].join("\n"));
   const crs = crsOf(job.label);
@@ -61,11 +60,19 @@ export type CogoImport = {
   label: { projection: string; frame?: string; epoch?: string; coordUnits: CoordUnit; heights: HeightType };
   /** Coordinates and heights in the label's unit. */
   points: { name: string; code?: string; e: number; n: number; h?: number }[];
+  /** Number of points before applying the handoff limit. */
+  total?: number;
   /** Anything done to the points on the way, said on arrival. */
   note?: string;
 };
 
 export const MAX_COGO_IMPORT = 500;
+
+/** Trim before serializing so discarded points never take up browser storage. */
+export function serializeCogoImport(imp: CogoImport): string {
+  if (imp.points.length <= MAX_COGO_IMPORT) return JSON.stringify(imp);
+  return JSON.stringify({ ...imp, total: imp.points.length, points: imp.points.slice(0, MAX_COGO_IMPORT) });
+}
 
 /** A new job holding the imported points and their label. */
 export function jobFromImport(imp: CogoImport): Job {
@@ -125,6 +132,16 @@ export type Pasted = { points: KnownPoint[]; label: Partial<CogoLabel>; notes: s
 
 const HEIGHT_FROM_REF: Record<string, HeightType> = { ellipsoidal: "h", CGVD2013: "CGVD2013", CGVD28: "CGVD28" };
 
+/** COGO reads one height per point. In dual-height files the datum describes only H. */
+export function importedHeightType(a: Analysis): HeightType {
+  const ref = HEIGHT_FROM_REF[a.label.heightRef.value ?? ""] ?? "";
+  const hc = heightColumn(a.columns);
+  const kind = hc === undefined ? undefined : a.columns[hc].kind;
+  if (kind === "height-ellipsoidal") return "h";
+  if (kind === "height-orthometric" && ref === "h") return "";
+  return ref;
+}
+
 /**
  * Points from pasted text or a checker CSV, read with the checker's own reader: columns from the
  * header (or P, N, E, Z, D order), and the label from what the text says about itself.
@@ -138,9 +155,10 @@ export function pointsFromText(text: string): Pasted {
   const col = (k: Parameters<typeof findColumn>[1]) => findColumn(a.columns, k);
   const ec = col("easting"), nc = col("northing"), idc = col("id"), cc = col("code"), hc = heightColumn(a.columns);
   if (ec === undefined || nc === undefined) return { points: [], label: {}, notes, error: "Couldn't find easting and northing columns. Use a header row such as Point, Northing, Easting, Height, Code." };
-  const cell = (r: string[], i: number | undefined) => (i === undefined ? "" : (r[i] ?? "").trim().replace(/^([-+]?\d+),(\d+)$/, "$1.$2"));
+  const cell = (r: string[], i: number | undefined) => (i === undefined ? "" : (r[i] ?? "").trim());
+  const measurement = (r: string[], i: number | undefined) => cell(r, i).replace(/^([-+]?\d+),(\d+)$/, "$1.$2");
   const points = a.dataset.rows.map((r, i) => ({
-    id: newId("p"), name: cell(r, idc) || String(i + 1), code: cell(r, cc), e: cell(r, ec), n: cell(r, nc), h: cell(r, hc),
+    id: newId("p"), name: cell(r, idc) || String(i + 1), code: cell(r, cc), e: measurement(r, ec), n: measurement(r, nc), h: measurement(r, hc),
   }));
   const label: Partial<CogoLabel> = {};
   const said = (f: { source: string; value?: string }) => f.source === "file" && f.value;
@@ -150,11 +168,11 @@ export function pointsFromText(text: string): Pasted {
   if (said(L.epoch)) label.epoch = L.epoch.value;
   if (said(L.units)) {
     const u = L.units.value;
-    label.coordUnits = u === "US survey ft" ? "usft" : u === "ft" ? "ft" : "m";
-    if (u === "ft" && !/\bint/i.test(L.units.evidence ?? "")) notes.push("The text says feet without saying which; international feet are assumed. Check the label.");
+    label.coordUnits = u === "US survey ft" ? "usft" : u === "ft" || u === "feet" ? "ft" : "m";
+    if (u === "feet") notes.push("The text says feet without saying which. International feet are assumed. Check the label.");
   }
-  if (said(L.heightRef) && HEIGHT_FROM_REF[L.heightRef.value!]) label.heights = HEIGHT_FROM_REF[L.heightRef.value!];
-  else if (hc !== undefined && a.columns[hc].kind === "height-ellipsoidal") label.heights = "h";
+  const heights = importedHeightType(a);
+  if (heights) label.heights = heights;
   else if (hc !== undefined && a.columns[hc].kind === "height-orthometric") notes.push("The heights are orthometric, but their datum isn't given. Set it in the label.");
   if (!a.dataset.headers) notes.push("No header row, so P, N, E, Z, D order is assumed.");
   const taken = Object.keys(label);

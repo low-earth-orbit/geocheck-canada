@@ -32,6 +32,6 @@ export function r05(input: CheckInput): Finding[] {
       ? { rows: xy.rows, lonLat: xy.rows.map((_, j) => inverse(pick, xy.e[j] * k, xy.n[j] * k)) }
       : undefined,
     apply: pick ? { text: `Use ${pick.name}`, label: { projection: pick.id } } : undefined,
-    learn: "/#recipe",
+    learn: "/learn/#recipe",
   }];
 }

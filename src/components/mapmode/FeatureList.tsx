@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Crs } from "@/lib/geo/crs";
 import { dmsAngle, ellipsoidalArea, gridArea, segments } from "@/lib/geo/measure";
-import type { MapFeature } from "@/lib/mapmode/features";
+import { MAX_HEIGHT_VERTICES, type MapFeature } from "@/lib/mapmode/features";
+import { ActionsMenu } from "@/components/ActionsMenu";
 
 const m = (v: number | undefined, dp = 2) => (v === undefined ? "—" : `${v.toFixed(dp)} m`);
 const area = (a: number) => (a >= 10000 ? `${(a / 10000).toFixed(4)} ha` : `${a.toFixed(1)} m²`);
@@ -24,39 +25,6 @@ type Props = {
   /** Phones: one Actions menu per row instead of three buttons. */
   compact?: boolean;
 };
-
-/** A row's Show, Rename and Delete behind one button, for narrow screens. */
-function ActionsMenu({ name, onShow, onRename, onDelete }: { name: string; onShow: () => void; onRename: () => void; onDelete: () => void }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("pointerdown", away);
-    wrap.current?.querySelector<HTMLButtonElement>("li button")?.focus();
-    return () => document.removeEventListener("pointerdown", away);
-  }, [open]);
-  const run = (f: () => void) => () => { setOpen(false); f(); };
-  return (
-    <div
-      className="mm-menu"
-      ref={wrap}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); setOpen(false); btn.current?.focus(); } }}
-    >
-      <button ref={btn} className="link" aria-expanded={open} aria-label={`Actions for ${name}`} onClick={() => setOpen((o) => !o)}>
-        Actions ▾
-      </button>
-      {open && (
-        <ul>
-          <li><button onClick={run(onShow)}>Show</button></li>
-          <li><button onClick={run(onRename)}>Rename</button></li>
-          <li><button onClick={run(onDelete)} aria-label={`Delete ${name}`}>Delete</button></li>
-        </ul>
-      )}
-    </div>
-  );
-}
 
 /** Name and code as text; Rename opens the two fields, Done closes them. */
 function RenameForm({ f, onRename, onDone }: { f: MapFeature; onRename: Props["onRename"]; onDone: () => void }) {
@@ -85,8 +53,9 @@ export function FeatureList({ features, crs, selectedId, checked, hAt, onSelect,
     <ol className="mm-list">
       {features.map((f) => {
         const ring = f.kind === "shape" ? [...f.coords, f.coords[0]] : f.coords;
-        const heights = ring.map((_, i) => hAt(f, i % f.coords.length));
-        const seg = f.kind === "pin" ? [] : segments(ring, crs, heights);
+        const heights = f.coords.map((_, i) => hAt(f, i));
+        const missing = heights.filter((h) => h === undefined).length;
+        const seg = f.kind === "pin" ? [] : segments(ring, crs, f.kind === "shape" ? [...heights, heights[0]] : heights);
         const sum = (k: "ellipsoidal" | "grid" | "ground") => (seg.every((s) => s[k] !== undefined) ? seg.reduce((t, s) => t + s[k]!, 0) : undefined);
         const show = () => { onSelect(f.id); onShow(f); };
         return (
@@ -99,12 +68,20 @@ export function FeatureList({ features, crs, selectedId, checked, hAt, onSelect,
                 {f.code && <span className="mm-item-code">{f.code}</span>}
               </span>
               {compact ? (
-                <ActionsMenu name={f.name} onShow={show} onRename={() => setRenaming(f.id)} onDelete={() => onDelete(f.id)} />
+                <ActionsMenu
+                  name={f.name}
+                  items={[
+                    { text: "Show", run: show },
+                    { text: "Rename…", run: () => setRenaming(f.id) },
+                    "-",
+                    { text: "Delete", label: `Delete ${f.name}`, danger: true, run: () => onDelete(f.id) },
+                  ]}
+                />
               ) : (
                 <>
                   <button className="link" onClick={show}>Show</button>
                   <button className="link" aria-expanded={renaming === f.id} aria-label={`Rename ${f.name}`} onClick={() => setRenaming(renaming === f.id ? null : f.id)}>Rename</button>
-                  <button className="link" aria-label={`Delete ${f.name}`} onClick={() => onDelete(f.id)}>Delete</button>
+                  <button className="link danger" aria-label={`Delete ${f.name}`} onClick={() => onDelete(f.id)}>Delete</button>
                 </>
               )}
             </div>
@@ -113,8 +90,11 @@ export function FeatureList({ features, crs, selectedId, checked, hAt, onSelect,
               <>
                 <p className="mm-totals">
                   {f.kind === "shape" ? "Perimeter" : "Length"}: {m(sum("ellipsoidal"))} on the ellipsoid
-                  {grid ? `, ${m(sum("grid"))} on the grid` : ""}, {sum("ground") !== undefined ? `${m(sum("ground"))} at ground level` : "ground level once heights load"}
+                  {grid ? `, ${m(sum("grid"))} on the grid` : ""}, {sum("ground") !== undefined ? `${m(sum("ground"))} at ground level` : `ground distance needs heights at ${missing} more ${missing === 1 ? "vertex" : "vertices"}`}
                 </p>
+                {missing > 0 && f.coords.length > MAX_HEIGHT_VERTICES && (
+                  <p className="note">The map requests heights for the first {MAX_HEIGHT_VERTICES} vertices of each feature. CSV includes every vertex and the heights available at export.</p>
+                )}
                 {f.kind === "shape" && (
                   <p className="mm-totals">
                     Area: {area(ellipsoidalArea(f.coords).area)} on the ellipsoid{grid ? `, ${area(gridArea(crs, f.coords))} on the grid` : ""}

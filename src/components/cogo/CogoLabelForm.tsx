@@ -21,13 +21,15 @@ type Props = {
   newHeight?: { text: string; error?: string };
   /** Why ground work is blocked, when it is and the job needs it. */
   groundNeeded?: string;
+  /** Whether anything has been typed for the label to apply to. Until then a missing part is a quiet hint, not an error. */
+  urgent?: boolean;
 };
 
 /** The label as text with Change links: what the coordinates and observations are. */
-export function CogoLabelForm({ label, onChange, newHeight, groundNeeded }: Props) {
+export function CogoLabelForm({ label, onChange, newHeight, groundNeeded, urgent = true }: Props) {
   const [editing, setEditing] = useState<Key | null>(null);
   const [draft, setDraft] = useState<Partial<CogoLabel>>({});
-  const open = (k: Key) => { setEditing(editing === k ? null : k); setDraft({ ...label }); };
+  const open = (k: Key) => { setEditing(editing === k ? null : k); setDraft({}); };
   const done = () => { onChange(draft); setEditing(null); };
   const d = { ...label, ...draft };
 
@@ -69,13 +71,13 @@ export function CogoLabelForm({ label, onChange, newHeight, groundNeeded }: Prop
   );
 
   const crs = getCrs(label.projection);
-  const needed = (t: string) => <span className="needed">{t}</span>;
+  const needed = (t: string) => <span className={urgent ? "needed" : "needed-later"}>{t}</span>;
   const angleKind = isAngleKind(d.dirKind);
 
   return (
     <div className="labelform">
       <p className="note">
-        What the numbers are. Set once here, like column headings; a leg can override its kinds from its Actions menu.
+        Set the projection, units and observation types for this job. Use a leg’s Actions menu to override its direction or distance type.
       </p>
       <table className="lf-table cogo-lf">
         <tbody>
@@ -115,7 +117,7 @@ export function CogoLabelForm({ label, onChange, newHeight, groundNeeded }: Prop
           )}
           {row("coordUnits", "Coordinates", `Easting and northing in ${UNIT_TEXT[label.coordUnits]}`)}
           {edit("coordUnits", radios<CoordUnit>("Coordinate units", "cl-cu", (["m", "ft", "usft"] as const).map((u) => ({ id: u, text: UNIT_TEXT[u] })), d.coordUnits, (v) => setDraft({ ...draft, coordUnits: v })), "Heights use the same unit.")}
-          {row("distances", "Distances", `${DIST_KINDS.find((k) => k.id === label.distKind)!.text}, ${UNIT_TEXT[label.distUnits]}`, label.distKind === "ground" && groundNeeded ? <span className="needed">{groundNeeded}</span> : undefined)}
+          {row("distances", "Distances", `${DIST_KINDS.find((k) => k.id === label.distKind)!.text}, ${UNIT_TEXT[label.distUnits]}`, label.distKind === "ground" && groundNeeded ? needed(groundNeeded) : undefined)}
           {edit(
             "distances",
             <div className="cl-two">

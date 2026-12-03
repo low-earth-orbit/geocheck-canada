@@ -1,11 +1,27 @@
 import { expect, test, type Page } from "@playwright/test";
 
 test("refresher shows one step at a time", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/learn/");
   // Visible headings only: catches CSS that overrides hidden content.
   await expect(page.locator("h2:visible")).toHaveCount(1);
   await page.getByRole("button", { name: "4 Height" }).click();
   await expect(page.locator("h2:visible")).toHaveText(/GNSS gives h, maps want H/);
+});
+
+test("the home page is the checker, and old links to a refresher step go to Learn", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByLabel(/^(Or try a sample|Sample)$/)).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Site" });
+  await expect(nav.getByRole("link", { name: "Checker" })).toHaveAttribute("aria-current", "page");
+  await page.goto("/#height");
+  await expect(page).toHaveURL(/\/learn\/#height$/);
+  await expect(page.locator("h2:visible")).toHaveText(/GNSS gives h, maps want H/);
+  await expect(nav.getByRole("link", { name: "Learn" })).toHaveAttribute("aria-current", "page");
+  // The old address still opens the checker, which names the home page as the real one.
+  await page.goto("/check/");
+  await expect(nav.getByRole("link", { name: "Checker" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/$/);
+  expect(await page.locator('link[rel="canonical"]').getAttribute("href")).not.toMatch(/check/);
 });
 
 test("a wrong address gets a 404 page that leads back to the four parts", async ({ page }) => {

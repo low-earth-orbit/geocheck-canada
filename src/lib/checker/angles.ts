@@ -1,4 +1,13 @@
-import { toNumber } from "./parse";
+/** Parse a number, accepting a comma as decimal separator only when no dot is present. */
+export function toNumber(s: string | undefined): number | undefined {
+  if (s == null) return undefined;
+  const t = s.trim().replace(/^\+/, "");
+  if (!t) return undefined;
+  const norm = /^-?\d+,\d+$/.test(t) ? t.replace(",", ".") : t;
+  if (!/^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(norm)) return undefined;
+  const value = Number(norm);
+  return Number.isFinite(value) ? value : undefined;
+}
 
 // Degrees, minutes, seconds in the forms survey software writes:
 //   45°30'15.123"N   45 30 15.123   N45:30:15.123   -75 27 04.5   45d30m15.1s W   45°30.252'

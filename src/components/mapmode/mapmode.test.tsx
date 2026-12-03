@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCrs } from "@/lib/geo/crs";
 import { loadTestGeoid } from "@/lib/geo/geoid.fixture";
@@ -60,13 +60,20 @@ describe("FeatureList", () => {
 
   it("measures lines and shapes, with ground distances once heights are known", () => {
     const { rerender } = render(<FeatureList {...props} features={[line, shape]} hAt={() => undefined} />);
-    expect(screen.getByText(/Length: \d+\.\d\d m on the ellipsoid, \d+\.\d\d m on the grid, ground level once heights load/)).toBeTruthy();
+    expect(screen.getByText(/Length: \d+\.\d\d m on the ellipsoid, \d+\.\d\d m on the grid, ground distance needs heights at 3 more vertices/)).toBeTruthy();
     expect(screen.getByText(/Area: \d+\.\d{4} ha on the ellipsoid, \d+\.\d{4} ha on the grid/)).toBeTruthy();
     rerender(<FeatureList {...props} features={[line, shape]} hAt={() => 1000} />);
     expect(screen.getByText(/Length: .* m at ground level/)).toBeTruthy();
     // Two segments for the line, three for the closed shape.
     expect(screen.getAllByRole("table")[0].querySelectorAll("tbody tr")).toHaveLength(2);
     expect(screen.getAllByRole("table")[1].querySelectorAll("tbody tr")).toHaveLength(3);
+  });
+
+  it("counts an area’s missing vertices once and explains the lookup limit", () => {
+    const coords: MapFeature["coords"] = Array.from({ length: 201 }, (_, i) => [-66.64 + i / 10000, 45.96]);
+    render(<FeatureList {...props} features={[{ ...shape, coords }]} hAt={(_, i) => i === 0 || i === 200 ? undefined : 0} />);
+    expect(screen.getByText(/ground distance needs heights at 2 more vertices/)).toBeTruthy();
+    expect(screen.getByText(/requests heights for the first 200 vertices/)).toBeTruthy();
   });
 
   it("renames, ticks and deletes", () => {
@@ -89,10 +96,12 @@ describe("FeatureList", () => {
     render(<FeatureList {...props} onDelete={onDelete} compact features={[line]} hAt={() => undefined} />);
     expect(screen.queryByRole("button", { name: "Delete L1" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Actions for L1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
     expect(screen.getByLabelText("Name")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Actions for L1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete L1" }));
+    const del = screen.getByRole("menuitem", { name: "Delete L1" });
+    expect(del.className).toBe("danger");
+    fireEvent.click(del);
     expect(onDelete).toHaveBeenCalledWith("a");
   });
 });
@@ -113,6 +122,22 @@ describe("FindBox", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("ignores a late place result after new coordinates have been chosen", async () => {
+    let finish!: (result: object) => void;
+    vi.stubGlobal("fetch", () => new Promise((resolve) => { finish = resolve; }));
+    const onGo = vi.fn();
+    render(<FindBox center={FREDERICTON} onGo={onGo} />);
+    const field = screen.getByLabelText("Go to coordinates or a place");
+    fireEvent.change(field, { target: { value: "Moncton" } });
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Search places/ }));
+    fireEvent.change(field, { target: { value: "682618.2 5092704.8" } });
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    await act(async () => finish({ ok: true, json: async () => [{ title: "Moncton", geometry: { coordinates: [-64.8, 46.13] } }] }));
+    expect(onGo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Places from NRCan")).toBeNull();
+  });
+
   it("sends a place name to NRCan only on Search places", async () => {
     const onGo = vi.fn();
     const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => [{ title: "Moncton", geometry: { coordinates: [-64.8, 46.13] } }] });
@@ -125,16 +150,56 @@ describe("FindBox", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Search places (sends “Moncton” to NRCan)" }));
     await waitFor(() => expect(onGo).toHaveBeenCalledWith([-64.8, 46.13], undefined));
-    expect(fetchSpy).toHaveBeenCalledWith("https://geolocator.api.geo.ca/geolocation/en/locate?q=Moncton");
+    expect(fetchSpy).toHaveBeenCalledWith("https://geolocator.api.geo.ca/geolocation/en/locate?q=Moncton", { signal: expect.any(AbortSignal) });
     expect(screen.getByRole("heading", { name: "Places from NRCan" })).toBeTruthy();
   });
 });
 
 describe("MapMode", () => {
+  it("shows each tool's tip for its first few uses, then keeps it behind the ? button", async () => {
+    render(<MapMode />);
+    const tip = () => document.getElementById("mm-hint")!;
+    const help = await screen.findByRole("button", { name: "Tips for the Select tool" });
+    expect(tip().hidden).toBe(false);
+    expect(tip().textContent).toMatch(/Shift snaps/);
+    fireEvent.click(help);
+    expect(tip().hidden).toBe(true);
+    expect(help.getAttribute("aria-expanded")).toBe("false");
+    cleanup();
+
+    // Three uses of the Select tool later, the tip waits to be asked for.
+    localStorage.setItem("geo.map.tips.v1", JSON.stringify({ select: 3 }));
+    render(<MapMode />);
+    await screen.findByRole("button", { name: "Tips for the Select tool" });
+    expect(tip().hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Point" }));
+    expect(tip().textContent).toMatch(/drop a pin/);
+  });
+
+  it("keeps map features available to export when the browser cannot save", async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([{ id: "f", name: "P1", kind: "pin", code: "", coords: [FREDERICTON], typed: { H: 12 } }]));
+    // Only the first save of the map's features fails; other settings (such as which tips were seen) still save.
+    const realSet = Storage.prototype.setItem;
+    let failed = false;
+    const save = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === STORAGE_KEY && !failed) { failed = true; throw new Error("full"); }
+      realSet.call(this, k, v);
+    });
+    try {
+      render(<MapMode />);
+      expect(await screen.findByText(/couldn’t save this map/)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "CSV" }) as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Rename P1" }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Survey pin" } });
+      expect(screen.queryByText(/couldn’t save this map/)).toBeNull();
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)[0].name).toBe("Survey pin");
+    } finally { save.mockRestore(); }
+  });
+
   it("brings back stored work and points sent from the checker", async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([{ id: "x", kind: "pin", name: "P1", code: "IP", coords: [FREDERICTON] }]));
     sessionStorage.setItem(IMPORT_KEY, JSON.stringify({ name: "job.csv", points: [{ id: "101", code: "BM", lonLat: [-66.64, 45.96] }] }));
-    render(<MapMode />);
+    render(<MapMode />, { reactStrictMode: true });
     const list = await screen.findByRole("region", { name: "Pins, lines and areas" });
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
     expect(within(list).getAllByRole("listitem").map((li) => li.querySelector(".mm-item-name")?.textContent)).toEqual(["P1", "101"]);
@@ -149,6 +214,13 @@ describe("MapMode", () => {
     await waitFor(() => expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toHaveLength(1));
     // Stored now, so the hash comes off and a reload won't bring back a pin deleted meanwhile.
     expect(location.hash).toBe("");
+  });
+
+  it("leaves a shareable address when copying is unavailable", async () => {
+    render(<MapMode />);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+    expect(await screen.findByText(/Copy the link from your address bar/)).toBeTruthy();
+    expect(location.hash).toContain("v=");
   });
 
   it("shows a selected pin's point and says when the elevation model can't be reached", async () => {

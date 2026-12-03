@@ -78,6 +78,54 @@ test("a curved lot gives its area, and the plot draws the curve", async ({ page 
   await expect(page.locator(".localplot path.lp-line")).toHaveCount(1);
 });
 
+test("nearby station names fit the plot without covering another label or point", async ({ page }) => {
+  await page.goto("/cogo/");
+  await page.getByRole("button", { name: "Paste points" }).click();
+  await page.getByLabel(/^Points to add/).fill([
+    "Point,Northing,Easting",
+    "Western monument,5000000,600000",
+    "Eastern control monument,5000000,601000",
+    "Nearby benchmark,5000001,601001",
+    "Reference nail,5000002,601002",
+  ].join("\n"));
+  await page.getByRole("button", { name: "Add these points" }).click();
+  const names = page.locator(".localplot .lp-name:visible");
+  await expect(names).toHaveCount(4);
+  const collisions = await names.evaluateAll((labels) => {
+    const bounds = (node: Element) => (node as SVGGraphicsElement).getBoundingClientRect();
+    const plot = bounds(labels[0].closest("svg")!);
+    const boxes = labels.map(bounds);
+    const points = [...labels[0].closest("svg")!.querySelectorAll(".lp-pt")].map(bounds);
+    return boxes.filter((b, i) => b.left < plot.left || b.right > plot.right || b.top < plot.top || b.bottom > plot.bottom ||
+      [...boxes.slice(i + 1), ...points].some((a) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top)).length;
+  });
+  expect(collisions).toBe(0);
+});
+
+test("a failed transfer keeps the COGO job open and a retry sends its points", async ({ page }) => {
+  external(page);
+  await page.goto("/cogo/");
+  await page.getByLabel("Load a sample").selectOption("traverse");
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage) {
+        Storage.prototype.setItem = save;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      save.call(this, key, value);
+    };
+  });
+  const open = page.getByRole("button", { name: "Open in map mode" });
+  await open.click();
+  // Next's route announcer is an alert too, so pick ours by its words.
+  await expect(page.getByRole("alert").filter({ hasText: "couldn’t transfer these points" })).toBeVisible();
+  await expect(page).toHaveURL(/\/cogo\/$/);
+  await open.click();
+  await expect(page).toHaveURL(/\/map\/$/);
+  await expect(page.locator(".mm-item").first()).toBeVisible();
+});
+
 test("the checker opens its points in COGO", async ({ page }) => {
   await page.goto("/check/");
   await page.getByLabel(/^(Or try a sample|Sample)$/).selectOption({ label: "Northing and easting swapped" });
@@ -91,6 +139,16 @@ test("the checker opens its points in COGO", async ({ page }) => {
   await expect(page.getByRole("tabpanel", { name: "Inverse" }).getByRole("table", { name: "Inverse results" })).toBeVisible();
 });
 
+test("the GNSS sample hands its ellipsoidal column to COGO", async ({ page }) => {
+  await page.goto("/check/");
+  await page.getByLabel(/^(Or try a sample|Sample)$/).selectOption("gnss-heights");
+  await page.getByRole("tab", { name: "Download" }).click();
+  await page.getByRole("button", { name: "Open the points in COGO" }).click();
+  await expect(page).toHaveURL(/\/cogo\/$/);
+  await expect(page.getByRole("row", { name: /^Heights Ellipsoidal/ })).toBeVisible();
+  await expect(page.getByLabel("Point 1 height", { exact: true })).toHaveValue("-3.53");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("the traverse fits the screen and legs stack as cards", async ({ page }) => {
@@ -100,8 +158,21 @@ test.describe("on a phone", () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await expect(page.locator(".cogo-legs thead")).toBeHidden();
+    const lastActions = page.getByRole("button", { name: /^Actions for leg/ }).last();
+    const tableHeight = async () => (await page.locator(".cogo-legs").boundingBox())!.height;
+    const before = await tableHeight();
+    await lastActions.click();
+    // The menu floats over the page: the table keeps its size, and the whole menu is on screen.
+    expect(await tableHeight()).toBe(before);
+    const menu = (await page.getByRole("menu", { name: /^Actions for leg/ }).boundingBox())!;
+    expect(menu.x).toBeGreaterThanOrEqual(0);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(390);
+    expect(menu.y).toBeGreaterThanOrEqual(0);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(844);
+    await page.keyboard.press("Escape");
+    await expect(lastActions).toBeFocused();
     await page.getByRole("button", { name: "Actions for leg 2" }).click();
-    await page.getByRole("button", { name: "Make it a curve" }).click();
+    await page.getByRole("menuitem", { name: "Make it a curve" }).click();
     await expect(page.getByLabel("Radius")).toBeVisible();
     await page.screenshot({ path: "test-results/cogo-phone.png", fullPage: true });
   });

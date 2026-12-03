@@ -14,7 +14,7 @@ export function r08(input: CheckInput): Finding[] {
       severity: "error",
       message: `${f} coordinates drift about 2 cm a year in Canada because the frame doesn't move with the plate. Without an epoch, the position is uncertain by centimetres to decimetres.`,
       suggestion: "Add the epoch (the date the coordinates refer to, such as 2010.0), from the processing report.",
-      learn: "/#epoch",
+      learn: "/learn/#epoch",
     }];
   if (PLATE.has(f))
     return [{
@@ -22,7 +22,7 @@ export function r08(input: CheckInput): Finding[] {
       severity: "warning",
       message: `${f} moves with the plate, but the ground still shifts a few millimetres a year, more vertically where the land is still rising. Coordinates from different epochs can differ by a few centimetres.`,
       suggestion: "Add the epoch, such as 2010.0 (common for NAD83(CSRS) in Canada) or 1997.0.",
-      learn: "/#epoch",
+      learn: "/learn/#epoch",
     }];
   return [];
 }

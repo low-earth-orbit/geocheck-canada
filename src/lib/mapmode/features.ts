@@ -4,7 +4,10 @@ import { analyze, check } from "@/lib/checker/check";
 import { csvCell, toCsv } from "@/lib/checker/export";
 import { setField } from "@/lib/checker/label";
 import { forward, type Crs } from "@/lib/geo/crs";
+import type { DemKind } from "@/lib/geo/dem";
 import { ellipsoidalArea, gridArea, segments } from "@/lib/geo/measure";
+
+export const MAX_HEIGHT_VERTICES = 200;
 
 export type Kind = "pin" | "line" | "shape";
 export type LonLat = [number, number];
@@ -55,12 +58,13 @@ export function decodeHash(hash: string): HashState {
   for (const kv of hash.replace(/^#/, "").split("&")) {
     const [k, v = ""] = kv.split("=");
     if (k === "v") {
-      const [lon, lat, zoom] = v.split(",").map(Number);
+      const [lon, lat, zoom] = v.split(",").map((part) => part.trim() ? Number(part) : NaN);
       if ([lon, lat, zoom].every(Number.isFinite) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) out.view = { lon, lat, zoom };
-    } else if (k === "p" && v) out.projection = decodeURIComponent(v);
+    } else if (k === "p" && v) out.projection = safeDecode(v);
     else if (k === "pins") {
       v.split(";").slice(0, MAX_LINK_PINS).forEach((p, i) => {
         const [lon, lat, name = "", code = ""] = p.split(",");
+        if (!lon?.trim() || !lat?.trim()) return;
         const c: LonLat = [Number(lon), Number(lat)];
         if (!c.every(Number.isFinite) || Math.abs(c[1]) > 90 || Math.abs(c[0]) > 180) return;
         out.pins.push({ id: `link-${i}`, kind: "pin", name: safeDecode(name) || `P${i + 1}`, code: safeDecode(code), coords: [c] });
@@ -93,6 +97,9 @@ export function parseStored(text: string | null): MapFeature[] {
       f.coords.every((c: unknown) => Array.isArray(c) && c.length === 2 && c.every((v) => typeof v === "number" && Number.isFinite(v))),
     ).map((f) => {
       const out: MapFeature = { ...f, code: typeof f.code === "string" ? f.code : "" };
+      if (f.kind === "pin" && Number.isFinite(f.typed?.H)) out.typed = { H: f.typed!.H };
+      else if (f.kind === "pin" && Number.isFinite(f.typed?.h)) out.typed = { h: f.typed!.h };
+      else delete out.typed;
       if (!(typeof f.accuracy === "number" && Number.isFinite(f.accuracy) && f.accuracy >= 0)) delete out.accuracy;
       return out;
     });
@@ -118,16 +125,11 @@ export function exportPoints(features: MapFeature[], heightOf: (f: MapFeature, i
   );
 }
 
-export const MAP_NOTES = [
-  "Note: points picked on a web map; positions are good to about 5 to 10 m, not survey accuracy.",
-  "Note: heights from the NRCan MRDEM 30 m terrain model unless typed, good to a few metres; h = H + N with the CGG2013a geoid.",
-];
-
 /**
  * CSV in the checker's format: written through the checker's own exporter, so the label lines
  * are the same and the file loads straight back into the checker.
  */
-export function pointsToCsv(points: ExportPoint[], crs: Crs, date?: string): string {
+export function pointsToCsv(points: ExportPoint[], crs: Crs, date?: string, model: DemKind = "dtm"): string {
   const geo = crs.kind === "geographic";
   const hasH = points.some((p) => p.H !== undefined), hasE = points.some((p) => p.h !== undefined);
   const head = ["Point", ...(geo ? ["Latitude", "Longitude"] : ["Northing", "Easting"]), ...(hasH ? ["Orthometric height"] : []), ...(hasE ? ["Ellipsoidal height"] : []), "Code"];
@@ -138,10 +140,17 @@ export function pointsToCsv(points: ExportPoint[], crs: Crs, date?: string): str
   });
   const body = [head.join(","), ...rows].join("\n");
   let a = analyze(body);
-  for (const [k, v] of [["frame", "NAD83(CSRS)"], ["projection", crs.id], ["units", geo ? "degrees" : "m"], ["heightRef", hasH ? "CGVD2013" : hasE ? "ellipsoidal" : ""]] as const) {
+  for (const [k, v] of [["frame", "NAD83(CSRS)"], ["projection", crs.id], ["units", geo && !hasH && !hasE ? "degrees" : "m"], ["heightRef", hasH ? "CGVD2013" : hasE ? "ellipsoidal" : ""]] as const) {
     a = { ...a, label: setField(a.label, k, v) };
   }
-  return toCsv({ ...a, result: check(a) }, { date, notes: MAP_NOTES });
+  const notes = ["Note: points picked on a web map; positions are good to about 5 to 10 m, not survey accuracy."];
+  if (hasH || hasE) {
+    const source = model === "dsm" ? "surface model (trees and buildings included)" : "bare-earth terrain model";
+    notes.push(`Note: heights from the NRCan MRDEM 30 m ${source} unless typed. Model heights are good to a few metres. h = H + N with the CGG2013a geoid.`);
+  }
+  const withHeight = points.filter((p) => p.H !== undefined || p.h !== undefined).length;
+  if (withHeight < points.length) notes.push(`Note: heights available for ${withHeight} of ${points.length} points at export.`);
+  return toCsv({ ...a, result: check(a) }, { date, notes });
 }
 
 /** GeoJSON (RFC 7946: longitude, latitude) with projected values and measurements in properties. */

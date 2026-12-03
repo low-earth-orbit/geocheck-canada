@@ -1,8 +1,8 @@
 "use client";
 
 import type { CheckResult } from "@/lib/checker/check";
-import { heightColumn } from "@/lib/checker/columns";
-import { alternatives } from "@/lib/checker/readings";
+import { findColumn, heightColumn, readCell } from "@/lib/checker/columns";
+import { alternatives, unitFactor } from "@/lib/checker/readings";
 import type { CheckInput } from "@/lib/checker/types";
 import { getCrs } from "@/lib/geo/crs";
 import { gridGround } from "@/lib/geo/scale";
@@ -29,17 +29,27 @@ export function WhatIf({ input, result, preview, onPreview, onAccept }: Props) {
   const doubtful = result.findings.some((f) => ["R01", "R02", "R03", "R04", "R05", "R11", "R12"].includes(f.rule));
 
   // Grid and ground at the middle of the plotted points.
-  let gg = null as ReturnType<typeof gridGround> | null, hKind = "";
+  let gg = null as ReturnType<typeof gridGround> | null, converted = false;
   if (crs?.kind === "projected" && plotted.length && !doubtful) {
     const lon = plotted.reduce((s, p) => s + p.lonLat![0], 0) / plotted.length;
     const lat = plotted.reduce((s, p) => s + p.lonLat![1], 0) / plotted.length;
-    const hs = plotted.map((p) => p.h).filter((h): h is number => h !== undefined);
-    const hc = heightColumn(input.columns);
-    hKind = hc === undefined ? "" : input.columns.find((c) => c.index === hc)!.kind;
-    let h = hs.length ? hs.reduce((s, v) => s + v, 0) / hs.length : undefined;
-    // The elevation factor wants h; turn H into h with the geoid when we can.
-    const n = input.geoid ? geoidAt(input.geoid, lon, lat) : undefined;
-    if (h !== undefined && hKind === "height-orthometric" && n !== undefined) { h += n; hKind = "converted"; }
+    const hc = findColumn(input.columns, "height-ellipsoidal") ?? heightColumn(input.columns);
+    const kind = hc === undefined ? undefined : input.columns[hc].kind;
+    const ref = input.label.heightRef.value;
+    const measuredH = kind === "height-ellipsoidal" || (kind === "height-unknown" && ref === "ellipsoidal");
+    const grid = ref === "CGVD2013" && input.label.frame.value === "NAD83(CSRS)" ? input.geoid : undefined;
+    const factor = unitFactor(input);
+    let total = 0, count = 0;
+    for (const p of plotted) {
+      const value = readCell(input.columns, hc, input.dataset.rows[p.row]);
+      if (value === undefined) continue;
+      const N = measuredH ? 0 : grid ? geoidAt(grid, ...p.lonLat!) : undefined;
+      if (N === undefined) continue;
+      total += value * factor + N;
+      count++;
+    }
+    const h = count ? total / count : undefined;
+    converted = count > 0 && !measuredH;
     gg = gridGround(crs, lon, lat, h) ?? null;
   }
   const [year, setYear] = useState(new Date().getFullYear());
@@ -98,15 +108,13 @@ export function WhatIf({ input, result, preview, onPreview, onAccept }: Props) {
                 <span>Elevation factor</span><b>{gg.elevation.toFixed(7)} at {gg.h!.toFixed(0)} m</b>
               </>
             )}
-            <span>Combined factor</span><b>{gg.combined.toFixed(7)}</b>
+            {gg.elevation !== undefined && <><span>Combined factor</span><b>{gg.combined.toFixed(7)}</b></>}
           </div>
           <p className="note">
-            100 m measured on the ground is {(100 * gg.combined).toFixed(4)} m on the grid
+            {gg.elevation !== undefined ? <>100 m measured on the ground is {(100 * gg.combined).toFixed(4)} m on the grid
             {Math.abs(ppm(gg.combined)) >= 0.5 ? ` (${(Math.abs(ppm(gg.combined)) / 10).toFixed(1)} mm ${gg.combined > 1 ? "longer" : "shorter"})` : ""}.
-            {gg.elevation === undefined && " No heights, so the elevation factor is left out."}
-            {hKind === "converted" && ` Orthometric heights were turned into ellipsoidal heights with ${GEOID_NAME}.`}
-            {hKind && hKind !== "height-ellipsoidal" && hKind !== "converted" && gg.elevation !== undefined &&
-              " The elevation factor should use ellipsoidal heights; these heights are used as given, which can be off by a few ppm."}
+            </> : "The ground distance needs an ellipsoidal height or a CGVD2013 height convertible with the geoid."}
+            {converted && ` Orthometric heights were turned into ellipsoidal heights with ${GEOID_NAME}.`}
             {" "}Convergence is the angle from true north to grid north, positive when grid north is east of true north.
           </p>
         </div>

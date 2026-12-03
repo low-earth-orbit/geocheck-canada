@@ -82,7 +82,8 @@ export function lineScale(crs: Crs, a: EN, b: EN): LineScale {
   return { k1, km, k2, k: long ? (k1 + 4 * km + k2) / 6 : km, rule: long ? "simpson" : "midpoint" };
 }
 
-export type ArcToChord = { sec: number; formula: string };
+/** `kind` names the formula used, which the steps print: transverse Mercator, double stereographic, or the general rule. */
+export type ArcToChord = { sec: number; kind: "tm" | "sterea" | "general" };
 
 /**
  * Arc-to-chord correction (t − T) in seconds at the start of the line a→b: the angle from the
@@ -99,16 +100,16 @@ export function arcToChord(crs: Crs, a: EN, b: EN): ArcToChord {
     const R2 = o.k0 * o.k0 * M * N;
     const x1 = a[0] - o.x0, x2 = b[0] - o.x0;
     const s = 2 * x1 + x2;
-    return { sec: ((-dN * s) / (6 * R2)) * (1 - (s * s) / (27 * R2)) * RHO, formula: "−ΔN (2x₁ + x₂) / (6R²) · (1 − (2x₁ + x₂)² / (27R²)), R² = k₀² M N, x from the central meridian" };
+    return { sec: ((-dN * s) / (6 * R2)) * (1 - (s * s) / (27 * R2)) * RHO, kind: "tm" };
   }
   if (fam === "sterea") {
     const o = origin(crs);
     const { M, N } = radii(o.lat0);
     const R2 = o.k0 * o.k0 * M * N;
     const x1 = a[0] - o.x0, y1 = a[1] - o.y0, x2 = b[0] - o.x0, y2 = b[1] - o.y0;
-    return { sec: (-(x1 * y2 - x2 * y1)) / (4 * R2) * RHO, formula: "−(x₁y₂ − x₂y₁) / (4 k₀² M N), x and y from the origin" };
+    return { sec: (-(x1 * y2 - x2 * y1)) / (4 * R2) * RHO, kind: "sterea" };
   }
-  return { sec: arcToChordGeneral(crs, a, b), formula: "L (g₁ + 2gₘ) / 6, with g = ∂(ln k)/∂n across the line" };
+  return { sec: arcToChordGeneral(crs, a, b), kind: "general" };
 }
 
 /** t − T for any conformal projection, from the gradient of ln k (Simpson's rule along the chord). */

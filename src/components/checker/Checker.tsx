@@ -3,11 +3,12 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { analyze, check, type Analysis } from "@/lib/checker/check";
-import { setField } from "@/lib/checker/label";
+import { extractLabel, setField } from "@/lib/checker/label";
 import { CLEAN, SAMPLES } from "@/lib/checker/samples";
 import { applyFix, swapKinds } from "@/lib/checker/fix";
 import type { ColumnKind, Finding, Label, LabelKey, Point } from "@/lib/checker/types";
-import { LabelForm, questionsFor, type Asked } from "./LabelForm";
+import { LabelForm } from "./LabelForm";
+import { useSlidingTabs } from "@/components/SlidingTabs";
 import { LocalPlot } from "./LocalPlot";
 import { WhatIf } from "./WhatIf";
 import { PointsTable } from "./PointsTable";
@@ -30,6 +31,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const NO_POINTS: Point[] = [];
 const NO_FINDINGS: Finding[] = [];
 const HEIGHT_SHORT: Record<string, string> = { ellipsoidal: "ellipsoidal heights (h)", CGVD2013: "CGVD2013 heights", CGVD28: "CGVD28 heights" };
+const FOOT_LABEL: Record<string, string> = { ft: "international feet", "US survey ft": "US survey feet", feet: "feet (type unspecified)" };
 
 /** The label in one line: "NAD83(CSRS) v8, 2010.0 · UTM zone 19N · heights not stated". */
 function labelLine(label: Label, hasHeights: boolean): string {
@@ -37,7 +39,7 @@ function labelLine(label: Label, hasHeights: boolean): string {
     ? `${label.frame.value}${label.version.value ? ` ${label.version.value}` : ""}${label.epoch.value ? `, ${label.epoch.value}` : ""}`
     : "frame not stated";
   const crs = getCrs(label.projection.value)?.name ?? "projection not stated";
-  const units = label.units.value === "ft" ? "international feet" : label.units.value === "US survey ft" ? "US survey feet" : "";
+  const units = FOOT_LABEL[label.units.value ?? ""];
   const heights = hasHeights ? (HEIGHT_SHORT[label.heightRef.value ?? ""] ?? "heights not stated") : "";
   return [frame, crs, units, heights].filter(Boolean).join(" · ");
 }
@@ -59,17 +61,21 @@ export function Checker() {
   const [sampleId, setSampleId] = useState("");
   // The street map is on from the start; the layers button turns it off for a map that asks nothing of other servers.
   const [tiles, setTiles] = useState(true);
-  const [asked, setAsked] = useState<Asked>({ frame: false, heightRef: false });
   const [editText, setEditText] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [view, setView] = useState<View>("label");
   const [dragOver, setDragOver] = useState(false);
   const [choices, setChoices] = useState<ExportChoices>(DEFAULT_CHOICES);
   const [fitKey, setFitKey] = useState(0);
+  const sourceRequest = useRef(0);
+  const [fileError, setFileError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const ctx = useContextMenu();
+  const segs = useSlidingTabs<HTMLDivElement>("[aria-selected=true]", `${view}:${!!analysis}`);
 
   const load = (t: string, name: string, sample = "") => {
+    sourceRequest.current++;
+    setFileError("");
     setSampleId(sample);
     setText(t);
     setFilename(name);
@@ -78,16 +84,39 @@ export function Checker() {
     setPreview(null);
     const a = t.trim() ? analyze(t, name) : null;
     setAnalysis(a);
-    if (a) setAsked(questionsFor(a.label, a.columns));
   };
   const fresh = () => {
     setEditText(false);
     setRenaming(false);
     setView("label");
   };
+  const rename = (name: string) => {
+    setRenaming(false);
+    if (name === filename) return;
+    setFilename(name);
+    if (analysis) {
+      const label = extractLabel(analysis.dataset, analysis.columns, name, analysis.label);
+      setAnalysis({ ...analysis, label });
+      setPreview(null);
+    }
+  };
   const openFile = async (f: File | undefined) => {
     if (!f) return;
-    load(await f.text(), f.name);
+    const request = ++sourceRequest.current;
+    setFileError("");
+    let contents: string;
+    try {
+      contents = await f.text();
+    } catch {
+      if (request === sourceRequest.current) setFileError(`Couldn’t read ${f.name}. Try opening it again or paste its contents.`);
+      return;
+    }
+    if (request !== sourceRequest.current) return;
+    if (!contents.trim()) {
+      setFileError(`${f.name} is empty. Choose a file with coordinate rows.`);
+      return;
+    }
+    load(contents, f.name);
     fresh();
   };
 
@@ -154,7 +183,7 @@ export function Checker() {
     setFocus(rows);
     setPicked(null);
   };
-  // One-tap answers for the two questions the label form also asks.
+  // One-tap answers to the two questions the file can leave open. They are asked only here; the Label tab shows the result.
   const quick = (f: Finding): Quick[] => {
     if (!analysis) return [];
     if (f.rule === "R07" && analysis.label.frame.value === "NAD83 (unspecified)")
@@ -189,14 +218,6 @@ export function Checker() {
     ];
   };
 
-  /** Step to the next or previous point that is on the map: ring it and bring it into view, without zooming. */
-  const stepPoint = (by: 1 | -1) => {
-    if (!result) return;
-    const rows = result.points.filter((p) => p.lonLat).map((p) => p.row);
-    if (!rows.length) return;
-    const at = rows.indexOf(picked ?? focus?.[0] ?? -1);
-    setPicked(rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : (at + by + rows.length) % rows.length]);
-  };
   const showAll = () => {
     showRows(null);
     setFitKey((k) => k + 1);
@@ -215,7 +236,7 @@ export function Checker() {
             "-" as const,
           ]
         : []),
-      { text: "Copy the row as in the file", run: () => copy(analysis.dataset.rows[row].join(analysis.dataset.delimiter || ","), "the row") },
+      { text: "Copy the row as in the file", run: () => copy(analysis.dataset.rawRows[row], "the row") },
       ...(p?.lonLat ? [{ text: "Copy latitude, longitude", run: () => copy(latLon(p.lonLat!), "latitude, longitude") }] : []),
     ];
   };
@@ -281,14 +302,17 @@ export function Checker() {
     </div>
   );
   const counts = result ? (["error", "warning", "info"] as const).map((sv) => result.findings.filter((f) => f.severity === sv).length) : [0, 0, 0];
-  const plottedCount = result?.points.filter((p) => p.lonLat).length ?? 0;
   const hasHeights = !!analysis && (analysis.columns.some((c) => c.kind.startsWith("height")) || !!analysis.label.heightRef.value);
   const hint = `${analysis?.dataset.headers
     ? ""
     : hasNE
       ? "No header row, so P, N, E, Z, D order is assumed. "
       : "No header row, so the columns are guessed. "}Click a row to find it on the map.`;
-  const ex = analysis && result ? prepareExport(analysis, result, geoid ?? undefined, filename, choices) : null;
+  const ex = useMemo(
+    () => analysis && result ? prepareExport(analysis, result, geoid ?? undefined, filename, choices, ctx.say) : null,
+    [analysis, result, geoid, filename, choices, ctx.say],
+  );
+  const plottedCount = ex?.plotted ?? 0;
   const exRef = useRef(ex);
   exRef.current = ex;
   const empty = !text.trim() && !editText;
@@ -318,6 +342,7 @@ export function Checker() {
         onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ""; }}
       />
       <aside className="ck-side" aria-label="File and findings">
+        {fileError && <p className="ck-top field-error" role="alert">{fileError}</p>}
         {empty ? (
           <div className="ck-scroll">
             <div className="ck-intro">
@@ -352,9 +377,12 @@ export function Checker() {
               <div className="ck-file">
                 <FileIcon />
                 {renaming ? (
-                  <form onSubmit={(e) => { e.preventDefault(); setRenaming(false); }}>
+                  <form
+                    onSubmit={(e) => { e.preventDefault(); rename(String(new FormData(e.currentTarget).get("filename") ?? "")); }}
+                    onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(false); setTimeout(() => document.querySelector<HTMLElement>(".ck-file button.link")?.focus(), 0); } }}
+                  >
                     <label htmlFor="file-name" className="sr-only">File name</label>
-                    <input id="file-name" type="text" value={filename} autoFocus onChange={(e) => load(text, e.target.value, sampleId)} />
+                    <input id="file-name" name="filename" type="text" defaultValue={filename} autoFocus />
                     <button type="submit" className="primary">Done</button>
                   </form>
                 ) : (
@@ -452,7 +480,7 @@ export function Checker() {
             onKind={onKind}
             onSwap={hasNE ? swapNE : undefined}
             hint={hint}
-            onStep={stepPoint}
+            onStep={setPicked}
             onRowMenu={(at, row) => ctx.open(at, `Line ${analysis.dataset.lines[row]}`, rowItems(row, "table"))}
           />
         )}
@@ -460,7 +488,7 @@ export function Checker() {
       {analysis && result && ex && (
         <aside className="ck-props" aria-label="Label and download">
           <div className="ck-top">
-            <div className="segs" role="tablist" aria-label="Panel" onKeyDown={onTabKey}>
+            <div className="segs" ref={segs} role="tablist" aria-label="Panel" onKeyDown={onTabKey}>
               {VIEWS.map((t) => (
                 <button
                   key={t.id}
@@ -479,7 +507,7 @@ export function Checker() {
           <div className="ck-scroll">
             <div className="ck-view" role="tabpanel" id="view-label" aria-labelledby="tab-label" hidden={view !== "label"}>
               <section aria-label="Label">
-                <LabelForm label={analysis.label} columns={analysis.columns} asked={asked} columnName={columnName} onChange={onLabel} />
+                <LabelForm label={analysis.label} columns={analysis.columns} onChange={onLabel} />
               </section>
               <WhatIf
                 input={{ ...analysis, points: result.points, geoid: geoid ?? undefined }}

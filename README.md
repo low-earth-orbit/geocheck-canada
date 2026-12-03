@@ -4,12 +4,18 @@ Coordinate file checker, map and COGO for Canadian surveyors.
 
 Live at **https://geo.leohong.dev**.
 
-Survey coordinate files often travel without their label: which frame, which version and epoch, which projection and zone, which heights. The numbers look fine, and the mistake shows up later as points that are metres, or hundreds of kilometres, out. This site reads a file, works out what it can about the label, plots the points, and flags what doesn't add up.
+## The problem
 
-- **Checker** (`/check/`): paste or open a file (CSV, TXT, PNEZD or PENZD exports, with or without headers, English or French, decimal degrees or DMS). The checker guesses the columns, pre-fills the label from comments, headers and the file name, plots the points on a map and runs 14 checks. Many findings come with the likely fix drawn on the map and a one-click way to apply it. The checked file downloads as CSV with the label written into comment lines, optionally converted to another projection or with H or h added, and its points can be opened in map mode. Files never leave the browser.
+A coordinate such as an easting and northing can look plausible in several Canadian survey grids. If the file loses its projection or zone on the way from a field controller to a spreadsheet, an entire job can plot in the wrong place. A missing reference frame, epoch, height datum or unit can leave a smaller discrepancy that is harder to see.
+
+GeoCheck helps the person receiving the file work out what the numbers mean before using them. The checker reads the available labels and plots the points. The map lets you inspect a location in a chosen grid. COGO shows how a field distance reduces to the grid so you can trace a discrepancy through a traverse or an inverse.
+
+## Tools
+
+- **Checker** (`/`, also at its old address `/check/`): paste or open a file (CSV, TXT, PNEZD or PENZD exports, with or without headers, English or French, decimal degrees or DMS). The checker guesses the columns, pre-fills the label from comments, headers and the file name, plots the points on a map and runs 14 checks. Many findings come with the likely fix drawn on the map and a one-click way to apply it. The checked file downloads as CSV with the label written into comment lines, optionally converted to another projection or with H or h added, and its points can be opened in map mode. Files never leave the browser.
 - **Map** (`/map/`): click any point in Canada and read it as a surveyor would: easting and northing in the UTM or MTM zone under the point (or any projection above), CGVD2013 height H from NRCan's elevation model, geoid height N, ellipsoidal height h, scale factor, convergence and combined factor. Drop pins, draw lines and areas, then drag a pin or a corner to move it; right-click adds or removes a corner. See lengths and areas on the ellipsoid, on the grid and at ground level, and export them as CSV (in the checker's format), GeoJSON or KML. Paste coordinates in any of those projections to go there, search a place name, or share pins as a link. On a phone the map fills the screen with the details in a bottom sheet; press and hold drops a pin, and My location can follow you and pin your position with the accuracy the device reports.
 - **COGO** (`/cogo/`): check a computation on a real projection. Inverse between two points gives grid, ellipsoidal and ground distances, geodetic azimuth, convergence and the three factors, with each reduction written out as a numbered step. The traverse tab runs a link or loop traverse from angles right, deflections, grid bearings or true azimuths, with ground or grid distances in metres, feet or chains, and a simple curve leg. It shows the angular and linear misclosure and 1 : N, balances the angles and applies the compass rule (with undo), and gives the area of a loop. Each leg is computed on the ellipsoid (GeographicLib) and cross-checked against the textbook chain (elevation factor, line scale factor, T = azimuth − γ, t − T). Points come in from the checker or map mode, and go out as a checker CSV, to map mode, or as a printed report. It is a check computation, not a survey record.
-- **Refresher** (`/`): a five-step interactive explainer of why one monument can have several sets of coordinates (shape, frame, epoch, height, and the full label). Each finding links to the step that explains it.
+- **Refresher** (`/learn/`, labelled Learn in the menu): a five-step interactive explainer of why one monument can have several sets of coordinates (shape, frame, epoch, height, and the full label). Each finding links to the step that explains it.
 
 ## What it checks
 
@@ -86,7 +92,7 @@ COGO's tests compare against `src/lib/cogo/fixtures.json`, which comes from an i
 ## Mouse and keyboard
 
 - **Right-click** the checker's map, a row of its points table, or the map in map mode for a short menu: find a point, copy its coordinates, drop or delete a pin. Everything in the menus is also on the page, so nothing is lost on a phone.
-- **In map mode** the tools are Select, Point, Line and Area. With Select, a click on the map reads that point, and a click on a pin, line or area selects it: it is marked on the map and in the list. Drag a pin or a single corner to move it; right-click a line or area to add or remove a corner or to delete it.
+- **In map mode** the tools are Select, Point, Line and Area. With Select, a click on the map reads that point, and a click on a pin, line or area selects it: it is marked on the map and in the list. Drag a pin or a single corner to move it. Press Esc before releasing to keep its original position and selection. Right-click a line or area to add or remove a corner or to delete it.
 - **The workspace**: the checker and the map share one layout. A slim header; a list on the left (findings in the checker; pins, lines and areas in the map); the map in the middle with its tools in one floating bar at the bottom; and the details on the right (the label and download options in the checker; the coordinates and heights of the point in hand in the map). On a phone the panels stack, and the map keeps its top card and bottom sheet.
 - **Arrow keys** nudge what is in hand in map mode: the selected pin, or the corner of a line or area last clicked or dragged. One press is one pixel on screen, ten with Shift. Esc lets go, and the arrows move the map again.
 - **Snapping**: hold Shift while dragging or drawing and the point lands exactly on the nearest pin or corner. A line can snap to its own first corner to close itself.
@@ -106,11 +112,9 @@ This is a checker, not a transformation tool. Projections are exact (proj4 on GR
 
 ## Logo, icons and search
 
-The mark is a survey point, a circle with a dot in the middle, with a maple leaf as its north mark. The circle, the point and the north mark nod to the circle, crosshairs and compass points of the UNB Geodesy and Geomatics Engineering crest. On the share banner, a traverse crosses Canada from Vancouver to St. John's, with Fredericton in red.
+`npm run brand` (after `npm run build`) regenerates the favicon, home-screen icons, share image and `public/brand/` logos from `scripts/make-brand.mjs`. The header logo is `src/components/Logo.tsx`.
 
-`npm run brand` (after `npm run build`, which downloads the Inter font) draws everything from `scripts/make-brand.mjs`: the favicon (`app/icon.svg`), the home-screen icons, the share image (`public/og.png`), and logos and banners for other places in `public/brand/` (`logo.svg`, `logo-dark.svg`, `social-1280x640.png` for the GitHub social preview, `banner-1500x500.png` for profile headers). The header draws the same mark from `src/components/Logo.tsx`.
-
-Each page sets its title, description, canonical link and share tags through `pageMeta` in `src/lib/site.ts`. The build also writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest`, and the layout adds schema.org `WebApplication` data.
+Page titles, descriptions and share tags come from `pageMeta` in `src/lib/site.ts`. The build also writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest`.
 
 ## Deploy
 

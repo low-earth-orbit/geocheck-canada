@@ -16,6 +16,8 @@ import {
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import type { Kind, LonLat, MapFeature, View } from "@/lib/mapmode/features";
 import { flatOutlines } from "@/lib/mapdata/outlines";
+import { revealWhenDrawn } from "@/lib/mapdata/reveal";
+import { foldCreditWhenNarrow } from "@/lib/mapdata/credit";
 import { CANADA_VIEW } from "@/lib/mapdata/canada";
 import { useShortcuts } from "@/components/Shortcuts";
 
@@ -141,7 +143,9 @@ export default function MapCanvas(props: MapCanvasProps) {
     });
     // Resize and repaint in the same frame as the layout change. Left to itself MapLibre waits 50 ms, so while a
     // window is dragged wider (or a side panel opens) the map trails behind its box and flickers.
-    const resized = new ResizeObserver(() => { map.resize(); map.redraw(); });
+    // On a narrow map the credit line folds into its (i) button, so it does not run under the floating tools.
+    const credit = foldCreditWhenNarrow(map);
+    const resized = new ResizeObserver(() => { map.resize(); map.redraw(); credit.check(); });
     resized.observe(box.current);
     mapRef.current = map;
     // Snapping: with Shift held, a point being dragged or drawn lands exactly on the nearest other pin or corner.
@@ -204,12 +208,7 @@ export default function MapCanvas(props: MapCanvasProps) {
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
     map.on("load", async () => {
-      // On a narrow map the credit line starts folded into its (i) button, so it does not run under the floating tools.
-      if (map.getContainer().clientWidth < 900) {
-        const credit = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
-        credit?.classList.remove("maplibregl-compact-show");
-        credit?.removeAttribute("open");
-      }
+      credit.check();
       map.addSource("cbmt", { type: "raster", tiles: [`${NRCAN}/CBMT_CBCT_GEOM_3857/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 15, attribution: NRCAN_ATTR });
       map.addSource("cbmt-txt", { type: "raster", tiles: [`${NRCAN}/CBMT_TXT_3857/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 15 });
       map.addSource("osm", { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 19, attribution: OSM_ATTR });
@@ -324,8 +323,9 @@ export default function MapCanvas(props: MapCanvasProps) {
     };
 
     // Dragging: press a pin or a corner and move it. The map stays still meanwhile; letting go keeps the new place.
-    let dragEnded = 0;
+    let suppressClick = false;
     const startDrag = (p: Px): boolean => {
+      suppressClick = false;
       const g = cb.current.tool === "select" ? grabAt(p) : undefined;
       if (!g) return false;
       const c = cb.current.features.find((f) => f.id === g.id)!.coords[g.index];
@@ -337,6 +337,7 @@ export default function MapCanvas(props: MapCanvasProps) {
       const d = dragRef.current;
       if (!d) return;
       if (!d.moved && Math.hypot(p.x - d.from.x, p.y - d.from.y) < 4) return; // a click, not a drag
+      suppressClick = true; // consume the click for this press, even if the pointer returns to its starting point
       d.moved = true;
       d.at = p;
       d.free = [ll.lng, ll.lat];
@@ -357,7 +358,6 @@ export default function MapCanvas(props: MapCanvasProps) {
       dragRef.current = null;
       map.getCanvas().style.cursor = "";
       if (d.moved) {
-        dragEnded = Date.now();
         const f = cb.current.features.find((x) => x.id === d.id);
         if (f) {
           cb.current.onEdit(d.id, f.coords.map((c, i) => (i === d.index ? d.lonLat : c)));
@@ -368,6 +368,19 @@ export default function MapCanvas(props: MapCanvasProps) {
       }
       drawEdit();
     };
+    const cancelDrag = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      suppressClick = true;
+      map.getCanvas().style.cursor = "";
+      drawEdit();
+    };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !dragRef.current) return;
+      e.preventDefault(); // the document shortcut would also clear the selection
+      cancelDrag();
+    };
+    window.addEventListener("keydown", onEscape, true);
     map.on("mousedown", (e) => {
       if (e.originalEvent.button === 0 && startDrag(e.point)) e.preventDefault(); // keeps the map from panning
     });
@@ -378,10 +391,10 @@ export default function MapCanvas(props: MapCanvasProps) {
     });
     // The button may be let go outside the map.
     window.addEventListener("mouseup", endDrag);
-    window.addEventListener("blur", endDrag);
+    window.addEventListener("blur", cancelDrag);
 
     map.on("click", (e) => {
-      if (cb.current.tool !== "select" || Date.now() - held < 1000 || Date.now() - dragEnded < 300) return;
+      if (cb.current.tool !== "select" || Date.now() - held < 1000 || suppressClick) return;
       // A click on a pin, a corner, or the line or outline of a line or area selects that feature (no marker is left behind).
       // Anywhere else the click reads the point there.
       const g = grabAt(e.point);
@@ -411,7 +424,7 @@ export default function MapCanvas(props: MapCanvasProps) {
     map.on("touchstart", (e) => {
       touched = Date.now();
       clearTimeout(hold);
-      if (e.points.length !== 1) { endDrag(); return; }
+      if (e.points.length !== 1) { cancelDrag(); return; }
       if (startDrag(e.point)) { e.preventDefault(); return; } // on a pin or corner: a drag, not a long press
       start = { x: e.point.x, y: e.point.y };
       const ll = e.lngLat;
@@ -422,7 +435,7 @@ export default function MapCanvas(props: MapCanvasProps) {
       if (start && Math.hypot(e.point.x - start.x, e.point.y - start.y) > 10) clearTimeout(hold);
     });
     map.on("touchend", () => { clearTimeout(hold); endDrag(); });
-    map.on("touchcancel", () => { clearTimeout(hold); endDrag(); });
+    map.on("touchcancel", () => { clearTimeout(hold); cancelDrag(); });
     map.on("contextmenu", (e) => {
       if (cb.current.tool !== "select") return;
       e.preventDefault();
@@ -442,10 +455,16 @@ export default function MapCanvas(props: MapCanvasProps) {
     };
     map.on("moveend", report);
     map.once("load", report);
+    const stopReveal = revealWhenDrawn(map, box.current);
     return () => {
+      stopReveal();
+      credit.stop();
       resized.disconnect();
       window.removeEventListener("mouseup", endDrag);
-      window.removeEventListener("blur", endDrag);
+      window.removeEventListener("blur", cancelDrag);
+      window.removeEventListener("keydown", onEscape, true);
+      clearTimeout(hold);
+      dragRef.current = null;
       window.removeEventListener("keydown", onShift);
       window.removeEventListener("keyup", onShift);
       window.removeEventListener("blur", offShift);

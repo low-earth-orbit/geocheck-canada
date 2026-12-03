@@ -69,6 +69,28 @@ async function mapPoint(page: Page, dx = 0, dy = 0): Promise<[number, number]> {
   return [c.x + c.width / 2 + dx, c.y + c.height / 2 + dy];
 }
 
+test("Outlines only keeps map picks and saved pins local across reloads", async ({ page }) => {
+  const seen = await mockNrcan(page);
+  await page.goto(`/map/#v=${FREDERICTON.join(",")},15`);
+  await mapReady(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Outlines only (no requests)").check();
+  await page.keyboard.press("Escape");
+  await page.mouse.click(...(await mapPoint(page)));
+  await expect(page.getByText(/terrain lookups are off in Outlines only/)).toBeVisible();
+  await page.getByRole("button", { name: "Pin this point" }).click();
+  expect(seen.dem).toBe(0);
+  const tiles = seen.tiles;
+  await page.reload();
+  await mapReady(page);
+  await expect(page.locator(".mm-item")).toHaveCount(1);
+  expect(seen.tiles).toBe(tiles);
+  expect(seen.dem).toBe(0);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("OpenStreetMap", { exact: true }).check();
+  await expect.poll(() => seen.dem).toBeGreaterThan(0);
+});
+
 test("map mode reads a clicked point, pins it and exports a file the checker reads", async ({ page }) => {
   const seen = await mockNrcan(page);
   await page.goto(`/map/#v=${FREDERICTON.join(",")},15`);
@@ -141,7 +163,9 @@ test("the map fills the window; the details panel hides, stays hidden after a re
   const canvas = await box("canvas.maplibregl-canvas"), side = await box(".mm-side"), inspect = await box(".mm-inspect"), dock = await box(".mm-dock");
   expect(Math.abs(canvas.x - (side.x + side.width))).toBeLessThanOrEqual(1);
   expect(Math.abs(canvas.x + canvas.width - inspect.x)).toBeLessThanOrEqual(1);
-  expect(canvas.y + canvas.height).toBeGreaterThanOrEqual(win.height - 1);
+  // No footer on the tool pages: the map runs to the bottom of the window.
+  await expect(page.getByRole("contentinfo")).toHaveCount(0);
+  expect(Math.abs(canvas.y + canvas.height - win.height)).toBeLessThanOrEqual(1);
   // The tools sit at the bottom of the map, in its middle, with the hint above them.
   expect(Math.abs(dock.x + dock.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThanOrEqual(1);
   expect(dock.y + dock.height).toBeLessThan(canvas.y + canvas.height);

@@ -1,15 +1,16 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { CRS_LIST, type Crs } from "@/lib/geo/crs";
 import { demAt, openDem, type DemKind } from "@/lib/geo/dem";
 import { geoidAt, loadGeoid, type GeoidGrid } from "@/lib/geo/geoid";
+import { browserStorage as keep, transferPoints } from "@/lib/browser-storage";
 import { downloadText } from "@/lib/download";
-import { COGO_IMPORT_KEY, importFromLonLat } from "@/lib/cogo/output";
+import { COGO_IMPORT_KEY, serializeCogoImport, importFromLonLat } from "@/lib/cogo/output";
 import { limiter } from "@/lib/limit";
 import {
-  decodeHash, encodeHash, exportPoints, IMPORT_KEY, MAX_LINK_PINS, nextName, parseStored, pointsToCsv, STORAGE_KEY, toGeoJson, toKml,
+  decodeHash, encodeHash, exportPoints, IMPORT_KEY, MAX_HEIGHT_VERTICES, MAX_LINK_PINS, nextName, parseStored, pointsToCsv, STORAGE_KEY, toGeoJson, toKml,
   type ImportedPoints, type Kind, type LonLat, type MapFeature, type View,
 } from "@/lib/mapmode/features";
 import { completeHeights, currentEpoch, resolveProjection, type ProjectionChoice } from "@/lib/mapmode/point";
@@ -28,7 +29,7 @@ const MapCanvas = dynamic<MapCanvasProps>(() => import("./MapCanvas"), {
 const TOOLS: { id: Tool; text: string; hint: string; touch?: string }[] = [
   {
     id: "select", text: "Select",
-    hint: "Click the map to read a point, or a pin, line or area to select it. Drag a pin or a corner to move it; hold Shift to snap it onto another. Right-click for more.",
+    hint: "Click the map to read a point, or a pin, line or area to select it. Drag a pin or corner to move it. Shift snaps to another point. Esc cancels the drag. Right-click for more.",
     touch: "Tap the map to read a point, or a pin, line or area to select it. Drag a pin or a corner to move it. Press and hold to drop a pin.",
   },
   { id: "pin", text: "Point", hint: "Click to drop a pin. Delete removes the last one.", touch: "Tap to drop a pin." },
@@ -80,20 +81,19 @@ function useMedia(query: string): boolean {
 }
 
 // v2: the opening view changed (Canada, zoomed in), so views stored from the old, wider default are dropped once.
+const BASEMAP_KEY = "geo.map.basemap.v1";
 const VIEW_KEY = "geo.map.view.v2";
 const PANEL_KEY = "geo.map.panel.v1";
 const SHEET_KEY = "geo.map.sheet.v1";
+const TIPS_KEY = "geo.map.tips.v1";
+/** How many times each tool's tip shows by itself when the tool is picked. After that it waits behind the ? button. */
+const TIP_USES = 3;
 /** The phone sheet snaps to three heights; the peek is a fixed height, the others fractions of the map. */
 type Snap = "peek" | "half" | "full";
 const SNAPS: Snap[] = ["peek", "half", "full"];
 const PEEK_PX = 150;
 const sheetPx = (s: Snap, full: number) => (s === "peek" ? PEEK_PX : s === "half" ? Math.round(full * 0.46) : full);
 const sheetCss = (s: Snap) => (s === "peek" ? `${PEEK_PX}px` : s === "half" ? "46%" : "100%");
-// Storage can be blocked; layout choices are conveniences, so failures are ignored.
-const keep = {
-  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* not remembered */ } },
-};
 function parseView(text: string | null): View | undefined {
   try {
     const v = JSON.parse(text ?? "null") as View | null;
@@ -113,6 +113,7 @@ export function MapMode() {
   const [choice, setChoice] = useState<ProjectionChoice>("auto-utm");
   const [demKind, setDemKind] = useState<DemKind>("dtm");
   const [features, setFeatures] = useState<MapFeature[]>([]);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picked, setPicked] = useState<LonLat | null>(null);
@@ -127,6 +128,7 @@ export function MapMode() {
   const [demFailed, setDemFailed] = useState(false);
   const [myLocation, setMyLocation] = useState<MapCanvasProps["myLocation"]>(null);
   const [locating, setLocating] = useState("");
+  const [tipOpen, setTipOpen] = useState(false);
   const [pickedAccuracy, setPickedAccuracy] = useState<number | undefined>();
   const [following, setFollowing] = useState(false);
   const watchId = useRef<number | null>(null);
@@ -148,11 +150,17 @@ export function MapMode() {
   const fly = (f: Omit<NonNullable<MapCanvasProps["flyTo"]>, "key">) => setFlyTo({ ...f, key: ++flyKey.current });
   const epoch = useMemo(() => currentEpoch(), []);
 
+  const initialized = useRef(false);
   // Start-up: stored work, then a shared link's pins and view, then points sent from the checker.
   useEffect(() => {
-    let list = parseStored(localStorage.getItem(STORAGE_KEY));
+    if (initialized.current) return;
+    initialized.current = true;
+    const baseId = keep.get(BASEMAP_KEY);
+    const savedBase = BASEMAPS.find((b) => b.id === baseId);
+    if (savedBase) setBasemap(savedBase.id);
+    let list = parseStored(keep.get(STORAGE_KEY));
     const fromLink = decodeHash(location.hash);
-    if (fromLink.projection && (fromLink.projection.startsWith("auto-") || CRS_LIST.some((c) => c.id === fromLink.projection))) setChoice(fromLink.projection);
+    if (fromLink.projection && (["auto-utm", "auto-mtm"].includes(fromLink.projection) || CRS_LIST.some((c) => c.id === fromLink.projection))) setChoice(fromLink.projection);
     const add = (f: Omit<MapFeature, "id" | "name"> & { name?: string }) => {
       if (list.some((x) => x.kind === f.kind && x.coords[0][0] === f.coords[0][0] && x.coords[0][1] === f.coords[0][1] && (!f.name || x.name === f.name))) return;
       list = [...list, { ...f, id: `i${list.length}-${Date.now().toString(36)}`, name: f.name || nextName(list, f.kind) }];
@@ -161,7 +169,7 @@ export function MapMode() {
     // The link's pins are now stored here, so the hash comes off: reloading after deleting one
     // mustn't bring it back. Without a link, the map opens where it was last left.
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-    const lastView = fromLink.view ?? parseView(localStorage.getItem(VIEW_KEY));
+    const lastView = fromLink.view ?? parseView(keep.get(VIEW_KEY));
     if (lastView) { setInitialView(lastView); setView(lastView); }
     let bounds: [LonLat, LonLat] | undefined;
     try {
@@ -185,30 +193,46 @@ export function MapMode() {
   }, []);
 
   useEffect(() => {
-    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify(features));
+    if (loaded) setSaveFailed(!keep.set(STORAGE_KEY, JSON.stringify(features)));
   }, [features, loaded]);
   useEffect(() => {
     // Only a view the map has reported is worth keeping; the placeholder above would undo the opening fit on Canada.
-    if (loaded && viewReported.current) localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+    if (loaded && viewReported.current) keep.set(VIEW_KEY, JSON.stringify(view));
   }, [view, loaded]);
 
-  // Terrain heights for the picked point and every vertex, read once each.
+  useEffect(() => {
+    if (loaded) keep.set(BASEMAP_KEY, basemap);
+  }, [loaded, basemap]);
+  const terrainEnabled = useRef(false);
+  useLayoutEffect(() => {
+    terrainEnabled.current = loaded && basemap !== "outline";
+    return () => { terrainEnabled.current = false; };
+  }, [loaded, basemap]);
+
+  // Terrain heights for the picked point and the first vertices of each feature, read once each.
   const needed = useMemo(() => {
     const out: LonLat[] = picked ? [picked] : [];
-    for (const f of features) if (!(f.kind === "pin" && (f.typed?.H !== undefined || f.typed?.h !== undefined))) out.push(...f.coords.slice(0, 200));
+    for (const f of features) if (!(f.kind === "pin" && (f.typed?.H !== undefined || f.typed?.h !== undefined))) out.push(...f.coords.slice(0, MAX_HEIGHT_VERTICES));
     return out;
   }, [picked, features]);
   useEffect(() => {
+    if (!terrainEnabled.current) return;
     for (const c of needed) {
       const k = key6(demKind, c);
       if (k in dem || pending.current.has(k)) continue;
       pending.current.add(k);
-      demLimit(() => openDem(demKind).then((r) => demAt(r, c[0], c[1])))
-        .then((v) => { setDem((d) => ({ ...d, [k]: v ?? null })); setDemFailed(false); })
+      demLimit(async () => {
+        if (!terrainEnabled.current) return;
+        const raster = await openDem(demKind);
+        if (!terrainEnabled.current) return;
+        const v = await demAt(raster, c[0], c[1]);
+        setDem((d) => ({ ...d, [k]: v ?? null }));
+        setDemFailed(false);
+      })
         .catch(() => { setDem((d) => ({ ...d, [k]: null })); setDemFailed(true); })
         .finally(() => pending.current.delete(k));
     }
-  }, [needed, demKind, dem]);
+  }, [needed, demKind, dem, loaded, basemap]);
 
   const heightsAt = useCallback(
     (c: LonLat, typed?: { H?: number; h?: number }): HeightView => {
@@ -217,11 +241,11 @@ export function MapMode() {
       if (typed?.h !== undefined) return { N, ...completeHeights(N, { h: typed.h }), source: "typed-h" };
       const k = key6(demKind, c);
       const H = dem[k];
-      if (H === undefined) return { N, loading: true };
+      if (H === undefined) return basemap === "outline" ? { N, paused: true } : { N, loading: true };
       if (H === null) return { N, failed: true };
       return { N, ...completeHeights(N, { H }), source: demKind === "dsm" ? "surface" : "terrain" };
     },
-    [geoid, dem, demKind],
+    [geoid, dem, demKind, basemap],
   );
   const heightOf = useCallback((f: MapFeature, i: number) => {
     const v = heightsAt(f.coords[i], f.kind === "pin" ? f.typed : undefined);
@@ -237,7 +261,16 @@ export function MapMode() {
   // Pins dropped since the Point tool was chosen, newest last: Delete takes them back one at a time.
   const dropped = useRef<string[]>([]);
   useEffect(() => { dropped.current = []; }, [tool]);
+  // Each tool's tip shows by itself for its first few uses, and goes once the tool has been used.
+  useEffect(() => {
+    let seen: Record<string, number> = {};
+    try { seen = JSON.parse(keep.get(TIPS_KEY) ?? "{}") ?? {}; } catch { /* a damaged entry counts as none */ }
+    const uses = seen[tool] ?? 0;
+    setTipOpen(uses < TIP_USES);
+    if (uses < TIP_USES) keep.set(TIPS_KEY, JSON.stringify({ ...seen, [tool]: uses + 1 }));
+  }, [tool]);
   const onCreate = (id: string, kind: Kind, coords: LonLat[]) => {
+    setTipOpen(false);
     setFeatures((fs) => [...fs, { id, kind, name: nextName(fs, kind), code: "", coords }]);
     if (kind === "pin") { setSelectedId(id); dropped.current.push(id); }
   };
@@ -286,6 +319,7 @@ export function MapMode() {
     if (selectedId) remove(selectedId);
   };
   const pick = (c: LonLat | null, accuracy?: number) => {
+    if (c) setTipOpen(false);
     setPicked(c);
     setPickedAccuracy(accuracy);
     setSelectedId(null);
@@ -324,11 +358,13 @@ export function MapMode() {
       ]);
     } else if (at.corner !== undefined) {
       const i = at.corner, least = f.kind === "shape" ? 3 : 2;
+      const last = f.coords.length <= least;
       ctx.open(at, `Corner of ${name}`, [
-        { text: "Remove this corner", disabled: f.coords.length <= least, run: () => change(features.map((x) => (x.id === f.id ? { ...x, coords: x.coords.filter((_, k) => k !== i) } : x)), `Removed a corner of ${name}.`) },
         { text: "Read this point", run: () => pick(f.coords[i]) },
         { text: "Copy latitude, longitude", run: () => copy(f.coords[i]) },
         "-",
+        // Greyed out, it says why: the line or area can't lose another corner.
+        { text: last ? `Remove this corner (${f.kind === "shape" ? "an area needs 3" : "a line needs 2"})` : "Remove this corner", danger: true, disabled: last, run: () => change(features.map((x) => (x.id === f.id ? { ...x, coords: x.coords.filter((_, k) => k !== i) } : x)), `Removed a corner of ${name}.`) },
         del,
       ]);
     } else {
@@ -400,7 +436,7 @@ export function MapMode() {
   const exportCrs = exported.length ? crsAt(centroid(exported.flatMap((f) => f.coords))) : listCrs;
   const download = (fmt: "csv" | "geojson" | "kml") => {
     const name = `map-points-${today()}`;
-    if (fmt === "csv") downloadText(`${name}.csv`, pointsToCsv(exportPoints(exported, heightOf), exportCrs, today()), "text/csv");
+    if (fmt === "csv") downloadText(`${name}.csv`, pointsToCsv(exportPoints(exported, heightOf), exportCrs, today(), demKind), "text/csv");
     if (fmt === "geojson") downloadText(`${name}.geojson`, JSON.stringify(toGeoJson(exported, exportCrs, heightOf), null, 1), "application/geo+json");
     if (fmt === "kml") downloadText(`${name}.kml`, toKml(exported), "application/vnd.google-earth.kml+xml");
   };
@@ -410,19 +446,22 @@ export function MapMode() {
     const imp = importFromLonLat("map mode", pts.map((p) => ({ name: p.name, code: p.code, lonLat: p.lonLat, h: p.h })), exportCrs, {
       frame: "NAD83(CSRS)", heights: pts.some((p) => p.h !== undefined) ? "h" : "",
     });
-    imp.note = "Positions picked on a web map are good to about 5 to 10 m, and heights from the terrain model to a few metres.";
-    sessionStorage.setItem(COGO_IMPORT_KEY, JSON.stringify(imp));
-    location.assign("/cogo/");
+    imp.note = [imp.note, `Positions picked on a web map are good to about 5 to 10 m. Heights from the ${demKind === "dsm" ? "surface" : "terrain"} model are good to a few metres.`].filter(Boolean).join(" ");
+    transferPoints(COGO_IMPORT_KEY, serializeCogoImport(imp), "/cogo/", setLinkNote);
   };
-  const copyLink = () => {
+  const copyLink = async () => {
     const pins = features.filter((f) => f.kind === "pin");
     const hash = encodeHash({ view, projection: choice, pins });
     const url = `${location.origin}${location.pathname}${hash}`;
     history.replaceState(null, "", hash || location.pathname);
-    void navigator.clipboard?.writeText(url).catch(() => undefined);
-    setLinkNote(
-      `Link copied${pins.length > MAX_LINK_PINS ? ` with the first ${MAX_LINK_PINS} pins` : pins.length ? ` with ${pins.length} pin${pins.length > 1 ? "s" : ""}` : ""}. Lines and areas stay in this browser; send them as a file.`,
-    );
+    const count = Math.min(pins.length, MAX_LINK_PINS);
+    const content = pins.length > MAX_LINK_PINS ? `Includes the first ${count} pins.` : `Includes ${count} pin${count === 1 ? "" : "s"}.`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkNote(`Link copied. ${content} Send lines and areas as a file.`);
+    } catch {
+      setLinkNote(`Copy the link from your address bar. ${content} Send lines and areas as a file.`);
+    }
   };
 
   const t = TOOLS.find((x) => x.id === tool)!;
@@ -443,7 +482,7 @@ export function MapMode() {
     { keys: "Shift", label: "Hold while dragging or drawing to snap onto the nearest pin or corner", group: "Map" },
     { keys: "Enter", label: "Finish the line or area being drawn", group: "Map", when: tool === "line" || tool === "shape" },
     { keys: "Click", label: "Read a point, or select a pin, line or area", group: "Mouse" },
-    { keys: "Drag", label: "Move a pin or a corner; drag the map to move it", group: "Mouse" },
+    { keys: "Drag", label: "Move a pin or corner (Esc cancels), or pan the map", group: "Mouse" },
     { keys: "Right-click", label: "More: drop a pin, add or remove a corner, delete, copy coordinates", group: "Mouse" },
   ]);
   const focusHeights = focus ? heightsAt(focus, selected?.kind === "pin" ? selected.typed : undefined) : null;
@@ -512,7 +551,16 @@ export function MapMode() {
     </button>
   );
 
-  const hintEl = <p className="note mm-hint" aria-live="polite">{locating ? `${hint} ${locating}` : hint}</p>;
+  // Kept in the page while hidden, so that location messages are still announced when they arrive.
+  const hintText = [tipOpen ? hint : "", locating].filter(Boolean).join(" ");
+  const hintEl = <p id="mm-hint" className="note mm-hint" aria-live="polite" hidden={!hintText}>{hintText}</p>;
+  const tipButton = (
+    <button className="mm-tip-btn" aria-label={`Tips for the ${t.text} tool`} title="Tips for this tool" aria-expanded={tipOpen} aria-controls="mm-hint" onClick={() => setTipOpen((o) => !o)}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 6.2a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.3v.4" /><circle cx="8" cy="12" r=".5" fill="currentColor" />
+      </svg>
+    </button>
+  );
   const toolButtons = (
     <div className="mm-tools">
       {TOOLS.map((x) => (
@@ -543,7 +591,7 @@ export function MapMode() {
       </label>
       <label className="mm-field">
         Heights from
-        <select value={demKind} onChange={(e) => setDemKind(e.target.value as DemKind)}>
+        <select disabled={basemap === "outline"} value={demKind} onChange={(e) => setDemKind(e.target.value as DemKind)}>
           {DEMS.map((d) => <option key={d.id} value={d.id}>{d.text}</option>)}
         </select>
       </label>
@@ -575,12 +623,13 @@ export function MapMode() {
             </div>
           </section>
         )}
-        {demFailed && <p className="note warn mm-sec">NRCan&apos;s elevation model didn&apos;t answer, so terrain heights are missing. You can type a known height on a pin.</p>}
+        {basemap !== "outline" && demFailed && <p className="note warn mm-sec">NRCan&apos;s elevation model didn&apos;t answer, so terrain heights are missing. You can type a known height on a pin.</p>}
     </>
   );
   const featuresSection = (
         <section className="mm-features" aria-label="Pins, lines and areas">
           <h2>Pins, lines and areas</h2>
+          {saveFailed && <p className="note warn mm-sec" role="alert">The browser couldn’t save this map. Export your features before closing the tab.</p>}
           <div className="mm-sec">
             <FeatureList
               compact={phone}
@@ -622,7 +671,7 @@ export function MapMode() {
               <button disabled={!exported.length} onClick={openInCogo}>Open in COGO</button>
               <button onClick={copyLink}>Copy link</button>
             </p>
-            {linkNote && <p className="note">{linkNote}</p>}
+            {linkNote && <p role="status" className="note">{linkNote}</p>}
           </div>
         </section>
   );
@@ -685,6 +734,7 @@ export function MapMode() {
             <div className="mm-bar mm-float" role="toolbar" aria-label="Map tools" onKeyDown={closeSettings}>
               {findBox}
               {settingsButton}
+              {tipButton}
               {toolButtons}
               {hintEl}
               {settingsFold}
@@ -710,6 +760,7 @@ export function MapMode() {
                   {hintEl}
                   <div className="mm-dock" role="toolbar" aria-label="Map tools" onKeyDown={closeSettings}>
                     {toolButtons}
+                    {tipButton}
                     <span className="mm-sep" aria-hidden="true" />
                     {locateTools}
                     <div className="mm-right">
@@ -725,7 +776,7 @@ export function MapMode() {
                         <fieldset>
                           <legend>Heights from</legend>
                           {DEMS.map((d) => (
-                            <label key={d.id} className="choice"><input type="radio" name="mm-dem" checked={demKind === d.id} onChange={() => setDemKind(d.id)} />{d.text}</label>
+                            <label key={d.id} className="choice"><input disabled={basemap === "outline"} type="radio" name="mm-dem" checked={demKind === d.id} onChange={() => setDemKind(d.id)} />{d.text}</label>
                           ))}
                         </fieldset>
                         <p className="note">{privacy}</p>

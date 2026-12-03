@@ -4,7 +4,7 @@ import { MISPLACED } from "@/lib/checker/export";
 import { dms } from "./angles";
 import fx from "./fixtures.json";
 import { crsOf, emptyJob, groundBlocked, newId, parseJob, resolvePoints, type Job } from "./job";
-import { cogoCsv, COGO_NOTES, jobFromImport } from "./output";
+import { cogoCsv, COGO_NOTES, jobFromImport, serializeCogoImport } from "./output";
 import { inverseLine, type EN } from "./reduce";
 import { COGO_SAMPLES } from "./samples";
 import { computeTraverse } from "./traverse";
@@ -243,6 +243,13 @@ describe("CSV out and back into the checker", () => {
     // and through the checker's own export again
     const again = cogoCsv(job, out, "2026-12-01");
     expect(again).toBe(csv);
+  });
+
+  it("writes only the first 500 points to the handoff while retaining the original count", () => {
+    const points = Array.from({ length: 502 }, (_, i) => ({ name: String(i), e: i, n: i }));
+    const stored = JSON.parse(serializeCogoImport({ source: "map", label: { projection: "utm19n", coordUnits: "m", heights: "" }, points }));
+    expect(stored.total).toBe(502);
+    expect(stored.points).toEqual(points.slice(0, 500));
   });
 
   it("an import starts a job with the points and their label", () => {

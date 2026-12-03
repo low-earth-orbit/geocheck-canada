@@ -25,7 +25,7 @@ export function r14(input: CheckInput): Finding[] {
   const out: Finding[] = [];
 
   // Exporters that drop trailing zeros make some values look shorter. If no full-precision value ends in 0, assume that.
-  const full = input.dataset.rows.flatMap((r, i) => (per[i] === mode ? cols.map((c) => r[c!]) : []));
+  const full = input.dataset.rows.flatMap((r, i) => (per[i] === mode ? cols.map((c) => r[c]).filter((v) => toNumber(v) !== undefined) : []));
   const strips = full.length >= 30 && !full.some((s) => /[.,]\d*0$/.test(s.trim()));
   const short = per.flatMap((d, i) => (d !== undefined && d <= mode - 2 ? [i] : []));
   if (short.length && !strips)
@@ -37,14 +37,16 @@ export function r14(input: CheckInput): Finding[] {
       suggestion: "Check where these points came from before using them for anything precise.",
     });
 
+  const resolution = ["100 km", "10 km", "1 km", "100 m", "10 m"];
+  const projectedUnits = ["ft", "feet", "US survey ft"].includes(input.label.units.value ?? "") ? "feet" : "metres";
   const coarse = geo ? mode <= 4 : mode === 0;
   if (coarse)
     out.push({
       rule: "R14",
       severity: "info",
       message: geo
-        ? `Most latitudes and longitudes have ${mode} decimal places, which only resolves about ${mode <= 3 ? "100" : "10"} m. Survey work usually needs 7 or 8.`
-        : "Most coordinates are whole metres. That is coarse for survey work, which usually needs millimetres.",
+        ? `Most latitudes and longitudes have ${mode} decimal places, which resolves about ${resolution[mode]} in latitude. Survey work usually needs 7 or 8.`
+        : `Most coordinates are whole ${projectedUnits}. That is coarse for survey work, which usually needs millimetres.`,
       suggestion: "Ask for a re-export at full precision.",
     });
   return out;

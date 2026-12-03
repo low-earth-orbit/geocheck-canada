@@ -24,6 +24,7 @@ export type ParsedLength = { ok: true; m: number; value: number } | { ok: false;
 export function parseLength(text: string, unit: DistUnit): ParsedLength {
   const t = text.trim();
   if (!t) return { ok: false, error: "Enter a distance." };
+  let value: number;
   if (unit === "ch") {
     const NUM = String.raw`(\d+(?:\.\d+)?)`;
     let ch = 0, lk = 0, m: RegExpMatchArray | null;
@@ -32,26 +33,31 @@ export function parseLength(text: string, unit: DistUnit): ParsedLength {
     else if ((m = t.match(new RegExp(`^(\\d+)\\s*ch\\s*${NUM}\\s*(?:lk)?$`, "i")))) { ch = Number(m[1]); lk = Number(m[2]); }
     else return { ok: false, error: "Use chains, for example 20.50 or 20 ch 50 lk." };
     if (lk >= 100) return { ok: false, error: "A chain has 100 links: links must be under 100." };
-    const value = ch + lk / 100;
-    return { ok: true, value, m: value * TO_M.ch };
+    value = ch + lk / 100;
+  } else {
+    if (!/^\d+(?:\.\d+)?$/.test(t)) return { ok: false, error: "Use a positive number, for example 820.017." };
+    value = Number(t);
   }
-  if (!/^\d+(?:\.\d+)?$/.test(t)) return { ok: false, error: "Use a positive number, for example 820.017." };
-  const value = Number(t);
-  return { ok: true, value, m: value * TO_M[unit] };
+  const metres = value * TO_M[unit];
+  return Number.isFinite(metres) ? { ok: true, value, m: metres } : { ok: false, error: "This distance is too large." };
 }
 
 /** A coordinate or height in the label's unit (may be negative). */
 export function parseCoord(text: string): number | undefined {
   const t = text.trim();
-  return /^[-+]?\d+(?:\.\d+)?$/.test(t) ? Number(t) : undefined;
+  const value = Number(t);
+  return Number.isFinite(value) && /^[-+]?\d+(?:\.\d+)?$/.test(t) ? value : undefined;
 }
 
 /** A length in metres shown in a unit, with chains as ch and lk. */
 export function showLength(m: number, unit: DistUnit, dp = 3): string {
   const v = m / TO_M[unit];
   if (unit === "ch") {
-    const ch = Math.floor(v + 1e-9), lk = (v - ch) * 100;
-    return `${ch} ch ${lk.toFixed(Math.max(dp - 2, 1))} lk`;
+    const digits = Math.max(dp - 2, 1);
+    const ch = Math.floor(Math.abs(v));
+    const links = Number(((Math.abs(v) - ch) * 100).toFixed(digits));
+    const carry = links === 100;
+    return `${v < 0 ? "-" : ""}${ch + Number(carry)} ch ${(carry ? 0 : links).toFixed(digits)} lk`;
   }
   return `${v.toFixed(dp)} ${UNIT_SHORT[unit]}`;
 }
