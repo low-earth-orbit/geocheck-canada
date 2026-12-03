@@ -39,7 +39,7 @@ export function Refresher() {
   const [origin, setOrigin] = useState<Origin>("com");
   const [off, setOff] = useState(70);
   const [yr, setYr] = useState(2026);
-  const [pos, setPos] = useState(62);
+  const [pos, setPos] = useState(40);
   const [pick, setPick] = useState(1);
 
   useEffect(() => {
@@ -165,9 +165,11 @@ export function Refresher() {
                     4.
                   </li>
                   <li>
-                    <strong>The ellipsoid</strong>: a smooth shape fitted to the
-                    geoid so latitude, longitude and distances can be computed
-                    exactly. A model, not the real shape.
+                    <strong>The ellipsoid</strong>: a sphere squashed at the
+                    poles. GRS80's equatorial radius is 6,378,137 m; its polar
+                    radius is 21 km shorter. Simple enough that positions and
+                    distances on it can be computed precisely. A model, not the
+                    real shape.
                   </li>
                 </ul>
               </Why>
@@ -339,7 +341,10 @@ export function Refresher() {
               <h2>3. Plates move, so coordinates have a date</h2>
               <p>
                 The plot shows one monument's coordinates in three frames,
-                measured from its NATRF2022 value. Drag the year.
+                measured from its NATRF2022 value at 2020.0. Drag the year.
+                The ITRF2020 and NATRF2022 trails start at 2020.0, where the
+                two frames coincide; the NAD83(CSRS) trail starts at 2010.0,
+                the reference epoch most provinces publish at.
               </p>
               <label htmlFor="yr">Year</label>
               <input
@@ -357,6 +362,8 @@ export function Refresher() {
                 <b>{s3.itrfMinusNatrf}</b>
                 <span>NAD83(CSRS) − NATRF2022</span>
                 <b>about 1.4 m, nearly fixed</b>
+                <span>NATRF2022 change since 2020.0</span>
+                <b>{s3.natrfDrift}</b>
               </div>
               <p>
                 <strong>Global frames</strong> (ITRF, WGS84) stay put while
@@ -371,7 +378,9 @@ export function Refresher() {
                 NATRF2022 combines both: it matches ITRF2020 at epoch 2020.0 and
                 then moves with the plate. The ground still shifts a little
                 (around Hudson Bay it rises up to about 1 cm a year as it
-                rebounds from the ice sheets), so coordinates carry an{" "}
+                rebounds from the ice sheets), so even plate-fixed coordinates
+                still creep, just much less: a few mm a year here against
+                about 2 cm in ITRF. So coordinates carry an{" "}
                 <strong>epoch</strong> like 2010.0, and a velocity grid moves
                 them between epochs.
               </p>
@@ -388,13 +397,6 @@ export function Refresher() {
                   plate), so you stay in seat 12B. It's "barely" and not
                   "never" because the car isn't perfectly stiff: parts of the
                   plate rise, sink or squeeze by a few mm a year (see below).
-                </p>
-              </Why>
-              <Why q="Why can't I feel the plate moving?">
-                <p>
-                  Everything around you moves with it: the ground, buildings,
-                  monuments. And 2 cm a year is about the speed fingernails
-                  grow.
                 </p>
               </Why>
               <Why q="What does an epoch mean?">
@@ -415,7 +417,8 @@ export function Refresher() {
               </Why>
               <Why q="Why pin a frame to the plate at all?">
                 <p>
-                  So coordinates stay put for decades. In ITRF every Canadian
+                  So coordinates stay put for decades, and a missing or wrong
+                  epoch costs millimetres, not decimetres. In ITRF every Canadian
                   monument moves about 2 cm a year: 20 cm in ten years. That
                   would break property boundaries, GIS layers and stakeout.
                   NATRF2022 keeps the idea for the same reason, but does it
@@ -443,11 +446,11 @@ export function Refresher() {
               </Why>
               <Why q="Do NAD83(CSRS) coordinates change?">
                 <p>
-                  The published value doesn't, because it belongs to its
-                  reference epoch (2010.0 in most provinces; older values used
-                  1997.0 or 2002.0). The monument's true position drifts
-                  slowly away from it, by mm a year, and the velocity grid
-                  brings a coordinate forward to today.
+                  Yes, slowly: the monument's coordinate today drifts a few mm
+                  a year, as the plot shows. The published value stays put
+                  because it is stated at a fixed reference epoch (2010.0 in
+                  most provinces; older values used 1997.0 or 2002.0). The
+                  velocity grid brings it forward to today's date.
                 </p>
                 <p>
                   Published values did change by centimetres between
@@ -494,18 +497,23 @@ export function Refresher() {
                 <b>{s4.H}</b>
               </div>
               <p>
-                In much of Canada the geoid sits below the ellipsoid, so N is
-                negative and H ends up bigger than h. Canada's height datum is
-                CGVD2013, which is geoid-based. Values here are made up for the
-                drawing, and the vertical scale is exaggerated.
+                In most of Canada the geoid sits below the ellipsoid (N is
+                about −45 m at Hudson Bay, −34 m at Ottawa, −19 m at
+                Vancouver), so H ends up bigger than h. In a few places it sits
+                above (about +7 m at Whitehorse, +10 m at St. John's, +19 m at
+                Alert), so N is positive and H is smaller than h. The profile
+                crosses from one to the other. Canada's height datum is
+                CGVD2013, which is geoid-based. Values in the drawing are made
+                up, and the vertical scale is exaggerated.
               </p>
               <Why q="Why is my GNSS height tens of metres off the map height?">
                 <p>
                   Nothing is wrong. GNSS gives h, measured from the ellipsoid.
                   Maps, benchmarks and plans give H, measured from the geoid. In
                   much of Canada the geoid lies tens of metres below the
-                  ellipsoid, so h comes out tens of metres smaller than H.
-                  Convert with H = h − N.
+                  ellipsoid, so h comes out tens of metres smaller than H. Where
+                  N is positive, as in St. John's, it's the other way round.
+                  Either way, convert with H = h − N.
                 </p>
               </Why>
               <Why q="Which height should I use?">

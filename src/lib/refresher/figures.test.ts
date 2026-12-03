@@ -38,10 +38,32 @@ describe("epoch", () => {
     expect(epoch(2030).itrfMinusNatrf).toBe("20 cm");
     expect(epoch(2026).epoch).toBe("2026.0");
   });
-  it("keeps NAD83(CSRS) and the whole ITRF trail inside the grid", () => {
-    const g = epoch(2035), inside = ([x, y]: [number, number]) => x >= g.box.x0 && x <= g.box.x1 && y >= g.box.y0 && y <= g.box.y1;
-    expect(inside(g.nad83)).toBe(true);
-    expect(g.trail.every(inside)).toBe(true);
+  it("lets plate-fixed coordinates creep a few mm a year, together", () => {
+    expect(epoch(2020).natrfDrift).toBe("0.0 cm");
+    expect(epoch(2030).natrfDrift).toBe("3.2 cm");
+    const a = epoch(1997), b = epoch(2035);
+    expect(b.nad83[0] - a.nad83[0]).toBeCloseTo(b.natrf[0] - a.natrf[0], 10);
+    expect(b.nad83[1] - a.nad83[1]).toBeCloseTo(b.natrf[1] - a.natrf[1], 10);
+  });
+  it("anchors ITRF2020 and NATRF2022 trails at 2020.0 and NAD83(CSRS) at 2010.0", () => {
+    const at2020 = epoch(2020), at2010 = epoch(2010);
+    for (const y of [1997, 2035]) {
+      const g = epoch(y);
+      expect(g.trail).toContainEqual(at2020.itrf);
+      expect(g.plateTrail).toContainEqual(at2020.natrf);
+      expect(g.nad83Trail).toContainEqual(at2010.nad83);
+      expect(g.trail).toContainEqual(g.itrf);
+      expect(g.nad83Trail).toContainEqual(g.nad83);
+    }
+    expect(at2020.trail).toHaveLength(1);
+    expect(at2010.nad83Trail).toHaveLength(1);
+  });
+  it("keeps NAD83(CSRS) and the ITRF trail inside the grid for any year", () => {
+    for (const y of [1997, 2035]) {
+      const g = epoch(y), inside = ([x, y]: [number, number]) => x >= g.box.x0 && x <= g.box.x1 && y >= g.box.y0 && y <= g.box.y1;
+      expect(inside(g.nad83)).toBe(true);
+      expect(g.trail.every(inside)).toBe(true);
+    }
   });
 });
 
@@ -52,10 +74,18 @@ describe("height", () => {
       expect(r.HValue).toBeCloseTo(r.hValue - r.NValue, 10);
     }
   });
-  it("has a negative geoid height, so H exceeds h", () => {
-    const r = height(62);
+  it("has a negative geoid height on the left, so H exceeds h", () => {
+    const r = height(40);
     expect(r.NValue).toBeLessThan(0);
     expect(r.HValue).toBeGreaterThan(r.hValue);
+  });
+  it("has a positive geoid height on the right, so H is less than h", () => {
+    const r = height(96);
+    expect(r.NValue).toBeGreaterThan(0);
+    expect(r.HValue).toBeLessThan(r.hValue);
+  });
+  it("keeps the terrain clear of the top caption", () => {
+    for (const [, y] of height(50).terrain) expect(y).toBeGreaterThan(30);
   });
 });
 
