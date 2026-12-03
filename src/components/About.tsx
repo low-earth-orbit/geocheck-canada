@@ -41,7 +41,12 @@ export function AboutButton() {
       </button>
       <div id="about-pop" className="about-pop" role="group" aria-label={`About ${SITE_NAME}`} hidden={!open}>
         <p className="about-title">{SITE_NAME}</p>
-        <p className="note">Free coordinate tools for Canadian surveyors. Your files stay in your browser.</p>
+        <p className="note">
+          Catches the coordinate file mistakes that slip into Canadian survey jobs: swapped northings and eastings, the
+          wrong UTM or MTM zone, feet read as metres, a missing epoch, mixed CGVD28 and CGVD2013 heights. Plus a map,
+          COGO and a datum refresher.
+        </p>
+        <p className="note">Free. Your files stay in your browser.</p>
         <ul>
           <li><a href={REPOSITORY_URL}>GitHub repository<span aria-hidden="true">↗</span></a></li>
           <li><a href={LICENSE_URL}>MIT License<span aria-hidden="true">↗</span></a></li>

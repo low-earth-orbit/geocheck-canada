@@ -50,8 +50,8 @@ export function FrameFigure({ g }: { g: ReturnType<typeof frame> }) {
 }
 
 export function EpochFigure({ g, year }: { g: ReturnType<typeof epoch>; year: number }) {
-  const { cx, cy, box, nad83: D, itrf: I } = g;
-  const T0 = g.trail[0];
+  const { cx, cy, box, nad83: D, itrf: I, natrf: N } = g;
+  const moved = year !== 2020;
   return (
     <Svg label="Coordinates of one monument in three frames over time">
       {g.vlines.map((l, i) => (
@@ -62,13 +62,15 @@ export function EpochFigure({ g, year }: { g: ReturnType<typeof epoch>; year: nu
       ))}
       <text x={cx} y={box.y0 - 6} textAnchor="middle" className="m">North</text>
       <text x={box.x1 + 4} y={cy + 4} className="m">East</text>
-      <line x1={D[0]} y1={D[1]} x2={cx} y2={cy} stroke="var(--mute)" strokeDasharray="3 3" />
-      {year > 1997 && <polyline points={pts(g.trail)} fill="none" stroke="var(--red)" strokeWidth={1.5} opacity={0.6} />}
-      {year > 1997 && <text x={T0[0] + 8} y={T0[1] + 4} className="m">1997</text>}
-      <rect x={cx - 5} y={cy - 5} width={10} height={10} fill="var(--blue)" />
-      <text x={cx + 10} y={cy - 14} style={{ fill: "var(--blue)" }}>NATRF2022</text>
+      <line x1={D[0]} y1={D[1]} x2={N[0]} y2={N[1]} stroke="var(--mute)" strokeDasharray="3 3" />
+      {moved && <polyline points={pts(g.trail)} fill="none" stroke="var(--red)" strokeWidth={1.5} opacity={0.6} />}
+      {moved && <polyline points={pts(g.plateTrail)} fill="none" stroke="var(--blue)" strokeWidth={1.5} opacity={0.6} />}
+      <rect x={N[0] - 5} y={N[1] - 5} width={10} height={10} fill="var(--blue)" />
+      {/* Plate-fixed labels stay at their trails' anchors, so only the markers move. */}
+      <text x={cx + 10} y={cy - 12} style={{ fill: "var(--blue)" }}>NATRF2022</text>
+      {g.nad83Trail.length > 1 && <polyline points={pts(g.nad83Trail)} fill="none" stroke="var(--ink)" strokeWidth={1.5} opacity={0.6} />}
       <circle cx={D[0]} cy={D[1]} r={5} fill="var(--ink)" />
-      <text x={D[0] - 10} y={D[1] + 4} textAnchor="end">NAD83(CSRS)</text>
+      <text x={g.nad83Ref[0] - 10} y={g.nad83Ref[1] + 4} textAnchor="end">NAD83(CSRS)</text>
       <circle cx={I[0]} cy={I[1]} r={5} fill="var(--red)" />
       <text x={I[0]} y={I[1] + 24} textAnchor="middle" style={red}>ITRF2020</text>
       <line x1={box.x0} y1={box.y1 + 30} x2={box.x0 + g.metre} y2={box.y1 + 30} stroke="var(--ink)" strokeWidth={2} />
@@ -93,10 +95,13 @@ export function HeightFigure({ g }: { g: ReturnType<typeof height> }) {
       <line x1={px} y1={yN} x2={px} y2={yh} stroke="var(--blue)" strokeWidth={3} />
       <line x1={px + 10} y1={y0} x2={px + 10} y2={yh} stroke="var(--ink)" strokeWidth={3} />
       <circle cx={px} cy={yh} r={5} fill="var(--bg)" stroke="var(--ink)" strokeWidth={2} />
-      {/* Each bar named in the readout's colour: N left of its red bar, H just under the point, h right of its bar. */}
-      <text x={px - 16} y={(y0 + yN) / 2 + 4} textAnchor="end" style={red}>N</text>
-      <text x={px - 14} y={yh + 14} textAnchor="end" style={{ fill: "var(--blue)" }}>H</text>
-      <text x={px + 16} y={(y0 + yh) / 2 + 4}>h</text>
+      {/* Each bar named in the readout's colour: N left of its red bar, H just under the point, h right of its bar.
+          A bar too short to label goes unnamed; if H's label would land on N's, it moves right of the bars. */}
+      {Math.abs(yN - y0) >= 12 && <text x={px - 16} y={(y0 + yN) / 2 + 4} textAnchor="end" style={red}>N</text>}
+      {Math.abs(yN - y0) >= 12 && Math.abs(yh + 14 - ((y0 + yN) / 2 + 4)) < 20
+        ? <text x={px + 16} y={yh + 14} style={{ fill: "var(--blue)" }}>H</text>
+        : <text x={px - 14} y={yh + 14} textAnchor="end" style={{ fill: "var(--blue)" }}>H</text>}
+      {Math.abs(yh - y0) >= 12 && <text x={px + 16} y={(y0 + yh) / 2 + 4}>h</text>}
       <text x={352} y={22} textAnchor="end" className="m">Vertical scale exaggerated</text>
     </Svg>
   );
