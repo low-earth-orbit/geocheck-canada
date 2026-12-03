@@ -25,13 +25,15 @@ const INK = "#1d2330";
 const INK2 = "#3d4555";
 const TINT = "#e8eefb";
 
-// The maple leaf of the national flag (public domain), drawn without its stem: 3720 units wide,
-// centred on x = 4800, from y = 400 to the notches at y = 3567. (With the stem, the stem in the cut of
-// the ring read as a power-button symbol.)
+// The maple leaf of the national flag (public domain): 3720 units wide, centred on x = 4800, from y = 400
+// to the notches at y = 3567, and its stem on to y = 4430. LEAF leaves the stem out: it is what cuts the
+// ring, so the cut follows the leaf and the thin stem stands in the ring's opening clear of the centre point.
+const LEAF_STEM =
+  "M4890 4430l-45-863a95 95 0 0 1 111-98l859 151-116-320a65 65 0 0 1 20-73l941-762-212-99a65 65 0 0 1-34-79l186-572-542 115a65 65 0 0 1-73-38l-105-247-423 454a65 65 0 0 1-111-57l204-1052-327 189a65 65 0 0 1-91-27l-332-652-332 652a65 65 0 0 1-91 27l-327-189 204 1052a65 65 0 0 1-111 57l-423-454-105 247a65 65 0 0 1-73 38l-542-115 186 572a65 65 0 0 1-34 79l-212 99 941 762a65 65 0 0 1 20 73l-116 320 859-151a95 95 0 0 1 111 98l-45 863z";
 const LEAF =
   "M4845 3567a95 95 0 0 1 111-98l859 151-116-320a65 65 0 0 1 20-73l941-762-212-99a65 65 0 0 1-34-79l186-572-542 115a65 65 0 0 1-73-38l-105-247-423 454a65 65 0 0 1-111-57l204-1052-327 189a65 65 0 0 1-91-27l-332-652-332 652a65 65 0 0 1-91 27l-327-189 204 1052a65 65 0 0 1-111 57l-423-454-105 247a65 65 0 0 1-73 38l-542-115 186 572a65 65 0 0 1-34 79l-212 99 941 762a65 65 0 0 1 20 73l-116 320 859-151a95 95 0 0 1 111 98z";
-const leafAt = (cx, cy, h, attrs) =>
-  `<path ${attrs} transform="translate(${cx} ${cy}) scale(${+(h / 4030).toFixed(6)}) translate(-4800 -2415)" d="${LEAF}"/>`;
+const leafAt = (cx, cy, h, attrs, d = LEAF) =>
+  `<path ${attrs} transform="translate(${cx} ${cy}) scale(${+(h / 4030).toFixed(6)}) translate(-4800 -2415)" d="${d}"/>`;
 
 /**
  * The mark on a 48 × 48 grid: ring and centre point in blue, leaf in red. The ring is cut where the
@@ -46,7 +48,7 @@ function markBody({ blue = BLUE, red = RED, id = "gc" } = {}) {
     `</mask>` +
     `<g mask="url(#${id}-cut)"><circle cx="24" cy="27.6" r="16" fill="none" stroke="${blue}" stroke-width="3.6"/>` +
     `<circle cx="24" cy="27.6" r="4.2" fill="${blue}"/></g>` +
-    leafAt(24, 13, 19, `fill="${red}"`)
+    leafAt(24, 13, 19, `fill="${red}"`, LEAF_STEM)
   );
 }
 

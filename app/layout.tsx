@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Noto_Sans_Math } from "next/font/google";
 import "./globals.css";
+import { PANEL_SCRIPT } from "@/components/PanelResizer";
 import { SiteNav } from "@/components/SiteNav";
 import { AUTHOR, SHARE_IMAGE, SITE_URL } from "@/lib/site";
 
@@ -13,6 +14,14 @@ const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-san
 const mathFont = Noto_Sans_Math({ weight: "400", display: "swap", variable: "--font-math", adjustFontFallback: false, fallback: ["STIX Two Math", "Cambria Math", "math"] });
 
 const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("geocheck.theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+
+// The refresher used to live on /, and outside links still point at its steps (/#height). GitHub Pages can't
+// redirect on a hash, so this script does it before anything draws, and again if such a hash is typed while on /.
+// It sits here, not in app/page.tsx: React renders a page again on client-side navigation, and a <script> it renders
+// on the client never runs (and warns). The layout's head is rendered once; the listener checks the path, since it
+// stays for every page.
+const STEPS = ["shape", "frame", "epoch", "height", "recipe"];
+const HASH_FORWARD_SCRIPT = `(function(){function f(){var s=location.hash.slice(1);if(location.pathname==="/"&&${JSON.stringify(STEPS)}.indexOf(s)>=0)location.replace("/learn/#"+s)}f();addEventListener("hashchange",f)})()`;
 
 const DESCRIPTION =
   "Free coordinate tools for Canadian surveyors: check a survey coordinate file's frame, epoch, projection and heights (NAD83(CSRS), UTM, MTM, CGVD2013), read any point in Canada on a map, and run COGO inverses and traverses on a real projection.";
@@ -64,6 +73,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         {/* The theme chosen with the header button, applied before the first paint so the page never flashes the other one. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Panel widths set by dragging a panel's edge, also before the first paint. */}
+        <script dangerouslySetInnerHTML={{ __html: PANEL_SCRIPT }} />
+        {/* Old links to the refresher's steps on / (/#height) go on to /learn/. */}
+        <script dangerouslySetInnerHTML={{ __html: HASH_FORWARD_SCRIPT }} />
       </head>
       <body>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} />

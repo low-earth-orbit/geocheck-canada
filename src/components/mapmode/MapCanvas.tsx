@@ -395,13 +395,12 @@ export default function MapCanvas(props: MapCanvasProps) {
 
     map.on("click", (e) => {
       if (cb.current.tool !== "select" || Date.now() - held < 1000 || suppressClick) return;
-      // A click on a pin, a corner, or the line or outline of a line or area selects that feature (no marker is left behind).
-      // Anywhere else the click reads the point there.
+      // A click on a pin, a corner, or the line or outline of a line or area selects that feature. Anywhere else it
+      // lets go of the selection: Select only selects. Reading a point is in the right-click menu.
       const g = grabAt(e.point);
       const hit = g ?? edgeAt(e.point);
       setCorner(g && !g.pin ? { id: g.id, index: g.index } : null);
-      if (hit) cb.current.onSelect(hit.id);
-      else cb.current.onPick([e.lngLat.lng, e.lngLat.lat]);
+      cb.current.onSelect(hit ? hit.id : null);
     });
     // Keyboard: the arrow keys pan (MapLibre), and Enter reads the point under the centre cross.
     map.getCanvas().addEventListener("keydown", (e) => {

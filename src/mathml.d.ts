@@ -7,6 +7,9 @@ type MathTag = React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLEl
   mathvariant?: "normal";
   /** <mo> only: "false" keeps a bracket at the text's size. */
   stretchy?: "true" | "false";
+  /** <mo> only: the space either side, e.g. "0" for a prime that sits against its number. */
+  lspace?: string;
+  rspace?: string;
   /** <mspace> only. */
   width?: string;
   /** <math> only: "block" for a formula on its own line. */

@@ -9,6 +9,7 @@ import { applyFix, swapKinds } from "@/lib/checker/fix";
 import type { ColumnKind, Finding, Label, LabelKey, Point } from "@/lib/checker/types";
 import { LabelForm } from "./LabelForm";
 import { useSlidingTabs } from "@/components/SlidingTabs";
+import { PanelResizer } from "@/components/PanelResizer";
 import { LocalPlot } from "./LocalPlot";
 import { WhatIf } from "./WhatIf";
 import { PointsTable } from "./PointsTable";
@@ -342,6 +343,7 @@ export function Checker() {
         onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ""; }}
       />
       <aside className="ck-side" aria-label="File and findings">
+        <PanelResizer edge="side" label="Resize the findings panel" />
         {fileError && <p className="ck-top field-error" role="alert">{fileError}</p>}
         {empty ? (
           <div className="ck-scroll">
@@ -487,6 +489,7 @@ export function Checker() {
       </div>
       {analysis && result && ex && (
         <aside className="ck-props" aria-label="Label and download">
+          <PanelResizer edge="props" label="Resize the label panel" />
           <div className="ck-top">
             <div className="segs" ref={segs} role="tablist" aria-label="Panel" onKeyDown={onTabKey}>
               {VIEWS.map((t) => (
